@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { IntakeForm } from "@/components/forms/IntakeForm";
-import { CustodyTrace } from "@/components/site/CustodyTrace";
+import { UpcycleHero } from "@/components/site/UpcycleHero";
 import { PhoneIcon, PHONE_DISPLAY, PHONE_HREF } from "@/components/site/Icons";
 
 export const metadata: Metadata = {
@@ -15,25 +15,24 @@ export default function HomePage() {
       <section className="hero inverse trace-ground">
         <div className="wrap hero-grid">
           <div>
-            <h1>Retire your old tech without the data&#8209;leak worry.</h1>
+            <h1>Your old tech deserves a second life.</h1>
             <p className="lead">
-              We pick up or take drop-offs of retired computers, phones and office equipment,
-              destroy the data to NIST 800-88, and give you a serialized Certificate of
-              Destruction. Working devices get a second life. The rest is recycled through our
-              R2v3-certified partner.
+              Donate the laptops and phones collecting dust. We take them apart, wipe every drive to
+              NIST 800-88, clean and test the parts, and build them back into devices people can
+              use. You get a Certificate of Destruction for your records.
             </p>
             <div className="actions">
-              <a href="#intake" className="btn btn-primary">Schedule a pickup or drop-off</a>
+              <a href="#intake" className="btn btn-primary">Donate a device</a>
               <a href={PHONE_HREF} className="btn btn-outline">
                 <PhoneIcon /> Call {PHONE_DISPLAY}
               </a>
             </div>
-            <p className="hero-area">
-              Homes, offices and schools in Broward, Miami-Dade and Palm Beach. Business pickups
-              anywhere in Florida by arrangement.
-            </p>
+            <ul className="hero-points">
+              <li>Pickup or drop-off in Broward, Miami-Dade and Palm Beach. Business pickups anywhere in Florida by arrangement.</li>
+              <li>Every drive wiped or destroyed, with a certificate</li>
+            </ul>
           </div>
-          <CustodyTrace />
+          <UpcycleHero />
         </div>
       </section>
 

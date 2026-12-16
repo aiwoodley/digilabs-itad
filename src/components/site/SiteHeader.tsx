@@ -35,15 +35,19 @@ export function SiteHeader() {
             <span className="brand-tag">ITAD &amp; e-waste recycling</span>
           </div>
         </Link>
-        <button
-          type="button"
-          className="menu-toggle"
-          aria-expanded={open}
-          aria-controls="site-nav"
-          onClick={() => setOpen((o) => !o)}
-        >
-          {open ? "Close" : "Menu"}
-        </button>
+        <div className="nav-actions">
+          {/* Donate stays visible on every screen size, outside the mobile menu */}
+          <a href="/#intake" className="btn btn-primary nav-donate">Donate</a>
+          <button
+            type="button"
+            className="menu-toggle"
+            aria-expanded={open}
+            aria-controls="site-nav"
+            onClick={() => setOpen((o) => !o)}
+          >
+            {open ? "Close" : "Menu"}
+          </button>
+        </div>
         <nav id="site-nav" className={`links${open ? " open" : ""}`} aria-label="Main">
           {NAV_LINKS.map((link) => (
             <Link
@@ -54,7 +58,7 @@ export function SiteHeader() {
               {link.label}
             </Link>
           ))}
-          <a href={PHONE_HREF} className="btn btn-primary">
+          <a href={PHONE_HREF} className="nav-phone">
             <PhoneIcon size={16} /> {PHONE_DISPLAY}
           </a>
         </nav>
