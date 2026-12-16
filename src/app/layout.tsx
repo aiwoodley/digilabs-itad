@@ -4,7 +4,6 @@ import "./globals.css";
 import { SiteHeader } from "@/components/site/SiteHeader";
 import { SiteFooter } from "@/components/site/SiteFooter";
 import { CallBar } from "@/components/site/CallBar";
-import { RevealObserver } from "@/components/site/RevealObserver";
 
 const META_PIXEL_ID = "4436804053259784";
 
@@ -46,10 +45,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           />
         </noscript>
         <SiteHeader />
-        {children}
+        <main id="main">{children}</main>
         <SiteFooter />
         <CallBar />
-        <RevealObserver />
       </body>
     </html>
   );

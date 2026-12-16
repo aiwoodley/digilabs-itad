@@ -33,7 +33,7 @@ export function PledgeForm({ onSigned }: { onSigned?: () => void }) {
     if (result.ok) {
       setForm(initial);
       setStatus({
-        msg: "Pledge received! New pledges are reviewed before appearing on the wall below.",
+        msg: "Pledge received! New pledges are reviewed before appearing on the pledge wall.",
         ok: true,
       });
       onSigned?.();
@@ -182,7 +182,7 @@ export function PledgeForm({ onSigned }: { onSigned?: () => void }) {
       </button>
       {status && <div className={`form-status ${status.ok ? "ok" : "err"}`}>{status.msg}</div>}
       <p className="form-note mb0">
-        New pledges are reviewed before appearing on the wall below — usually within a day or two.
+        New pledges are reviewed before appearing on the pledge wall — usually within a day or two.
       </p>
     </form>
   );
