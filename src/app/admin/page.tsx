@@ -17,7 +17,7 @@ export default function Dashboard() {
   useEffect(() => {
     (async () => {
       const [j, a, m, p, s] = await Promise.all([
-        sb().from("itad_jobs").select("id,job_number,status,client_type,business_name,contact_name,created_at,preferred_date,regulatory_flags,source").not("status", "in", "(closed,cancelled)").order("created_at", { ascending: false }),
+        sb().from("itad_jobs").select("id,job_number,status,client_type,business_name,contact_name,created_at,preferred_date,regulatory_flags,source").not("status", "in", "(closed,cancelled,spam)").order("created_at", { ascending: false }),
         sb().from("itad_assets").select("status"),
         sb().from("itad_storage_media").select("id", { count: "exact", head: true }).eq("status", "pending"),
         sb().from("itad_partners").select("name,r2_cert_expiry").eq("active", true),

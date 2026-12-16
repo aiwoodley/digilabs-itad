@@ -7,7 +7,7 @@ import { sb, fmtDate, toCsv, downloadText, errMsg } from "@/lib/itad/db";
 import { StatusPill, Msg } from "@/components/admin/AdminShell";
 
 type Job = Record<string, unknown> & { id: string; job_number: string; status: string; client_type: string; business_name: string | null; contact_name: string; created_at: string; city: string | null; source: string; regulatory_flags: string[] };
-const STATUSES = ["all", "new", "quoted", "scheduled", "picked_up", "received", "processing", "closed", "cancelled"];
+const STATUSES = ["all", "new", "quoted", "scheduled", "picked_up", "received", "processing", "closed", "cancelled", "spam"];
 
 export default function JobsPage() {
   const router = useRouter();
@@ -43,7 +43,7 @@ export default function JobsPage() {
     router.push(`/admin/jobs/${data.id}`);
   }
 
-  const shown = jobs.filter((j) => (filter === "all" || j.status === filter) &&
+  const shown = jobs.filter((j) => (filter === "all" ? j.status !== "spam" : j.status === filter) &&
     (!q || JSON.stringify([j.job_number, j.business_name, j.contact_name, j.city, j.email, j.phone]).toLowerCase().includes(q.toLowerCase())));
 
   return (

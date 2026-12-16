@@ -1,0 +1,7 @@
+# Build command and publish directory stay as set in the Netlify UI.
+
+[build.environment]
+  # Next.js/Turbopack's build cache stores a snapshot of environment variables.
+  # The cache is never published, but Netlify's secrets scanner reads it and fails
+  # the build. Real build output and repo files are still scanned.
+  SECRETS_SCAN_OMIT_PATHS = ".netlify/.next/cache/**,.next/cache/**"

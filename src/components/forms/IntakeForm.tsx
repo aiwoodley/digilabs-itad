@@ -1,7 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { submitIntake, type IntakeLine } from "@/lib/actions/intake";
+import { Turnstile } from "@/components/forms/Turnstile";
+import { TURNSTILE_SITE_KEY } from "@/lib/turnstile";
 
 const DEVICE_TYPES = [
   "Laptop", "Desktop", "All-in-one", "Server", "Monitor (LCD/LED)", "Monitor (CRT)", "Phone", "Tablet",
@@ -37,6 +39,10 @@ export function IntakeForm({ defaultType = "individual" }: { defaultType?: "indi
   const [dataTypes, setDataTypes] = useState<string[]>([]);
   const [lines, setLines] = useState<IntakeLine[]>([blankLine()]);
   const [att, setAtt] = useState({ owner: false, authorized: false, destruction: false, backup: false, privacy: false });
+  const [website, setWebsite] = useState(""); // honeypot
+  const [captcha, setCaptcha] = useState("");
+  const [captchaReset, setCaptchaReset] = useState(0);
+  const onCaptcha = useCallback((t: string) => setCaptcha(t), []);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<{ ok: boolean; msg: string } | null>(null);
 
@@ -49,6 +55,10 @@ export function IntakeForm({ defaultType = "individual" }: { defaultType?: "indi
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (TURNSTILE_SITE_KEY && !captcha) {
+      setStatus({ ok: false, msg: "Please complete the quick check above the Submit button." });
+      return;
+    }
     setBusy(true);
     setStatus(null);
     const res = await submitIntake({
@@ -58,9 +68,12 @@ export function IntakeForm({ defaultType = "individual" }: { defaultType?: "indi
       lines,
       attest_owner: att.owner, attest_authorized: att.authorized, attest_destruction: att.destruction,
       attest_backup: att.backup, attest_privacy: att.privacy,
+      website,
+      captcha_token: captcha,
       user_agent: typeof navigator !== "undefined" ? navigator.userAgent : "",
     });
     setBusy(false);
+    setCaptchaReset((n) => n + 1);
     if (res.ok) {
       setStatus({ ok: true, msg: `Request received. Your reference number is ${res.jobNumber}. We'll reach out within one business day to confirm details and timing.` });
       setLines([blankLine()]);
@@ -72,6 +85,9 @@ export function IntakeForm({ defaultType = "individual" }: { defaultType?: "indi
 
   return (
     <form className="stack intake" onSubmit={onSubmit}>
+      <div aria-hidden="true" style={{ position: "absolute", left: "-10000px", width: 1, height: 1, overflow: "hidden" }}>
+        <label>Website<input type="text" name="website" tabIndex={-1} autoComplete="off" value={website} onChange={(e) => setWebsite(e.target.value)} /></label>
+      </div>
       <div className="seg" role="radiogroup" aria-label="Who is this for?">
         <button type="button" className={!isBiz ? "on" : ""} onClick={() => setClientType("individual")} aria-pressed={!isBiz}>Individual / household</button>
         <button type="button" className={isBiz ? "on" : ""} onClick={() => setClientType("business")} aria-pressed={isBiz}>Business / organization</button>
@@ -274,6 +290,7 @@ export function IntakeForm({ defaultType = "individual" }: { defaultType?: "indi
         </div>
       </fieldset>
 
+      <Turnstile onToken={onCaptcha} resetKey={captchaReset} />
       <button type="submit" className="btn btn-primary btn-block" disabled={busy}>{busy ? "Sending…" : "Submit request"}</button>
       {status && <p className={`form-status ${status.ok ? "ok" : "err"}`} role="status">{status.msg}</p>}
     </form>
