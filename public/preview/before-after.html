@@ -1,0 +1,378 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DigiLabs ITAD — Give your old tech a second life</title>
+<meta name="description" content="Donate or retire old computers and phones. DigiLabs ITAD destroys the data to NIST 800-88 and gives working devices a second life.">
+<!--
+  Fonts: Archivo Black + IBM Plex Sans are the locked DigiLabs brand faces.
+  This is the only external request. Delete these three lines and the page
+  falls back to system fonts with no other change.
+-->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=IBM+Plex+Sans:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+  /* ---------- Tokens (DigiLabs "Trace Line") ---------- */
+  :root{
+    --navy:#0a2a5c;           /* structure */
+    --navy-deep:#071f45;
+    --blue:#1c8fd6;           /* cable blue: divider, focus, accents */
+    --blue-fill:#146aa3;      /* cable blue as a button fill (AA with white text) */
+    --blue-hover:#11598a;
+    --lime:#8cc832;           /* sustainability / second life — never a CTA */
+    --ink:#f2f4f6;
+    --ink-2:#c0ccdd;
+    --ink-3:#9aabc4;
+    --line:#2d568f;
+    --radius:8px;
+    --display:'Archivo Black', 'Arial Black', system-ui, sans-serif;
+    --body:'IBM Plex Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  }
+  *{ box-sizing:border-box; }
+  html,body{ margin:0; }
+  body{
+    font-family:var(--body); font-size:1.0625rem; line-height:1.6;
+    color:var(--ink); background:var(--navy-deep);
+    -webkit-font-smoothing:antialiased;
+  }
+  a{ color:inherit; }
+  :focus-visible{ outline:3px solid #fff; outline-offset:3px; }
+
+  .skip{ position:absolute; left:12px; top:-60px; z-index:10; background:#fff; color:var(--navy); padding:10px 14px; border-radius:var(--radius); font-weight:700; }
+  .skip:focus{ top:12px; }
+
+  /* ---------- Header ---------- */
+  .top{
+    display:flex; align-items:center; justify-content:space-between; gap:16px;
+    padding:14px 20px; border-bottom:1px solid var(--line);
+  }
+  .brand{ display:flex; align-items:baseline; gap:10px; text-decoration:none; }
+  .brand b{ font-family:var(--display); font-weight:400; font-size:1.2rem; letter-spacing:-.01em; }
+  .brand b span{ color:var(--lime); }
+  .brand small{ color:var(--ink-3); font-size:.8rem; display:none; }
+  .top nav{ display:flex; align-items:center; gap:6px; }
+  .top nav a.plain{ display:none; text-decoration:none; color:var(--ink-2); font-weight:600; padding:10px 12px; border-radius:var(--radius); }
+  .top nav a.plain:hover{ color:#fff; background:rgba(255,255,255,.06); }
+
+  /* ---------- Buttons: blue is the only action color ---------- */
+  .btn{
+    display:inline-flex; align-items:center; justify-content:center; gap:9px;
+    min-height:48px; padding:12px 22px; border-radius:var(--radius);
+    font:700 1rem/1.2 var(--body); text-decoration:none; cursor:pointer;
+    border:2px solid transparent; transition:background-color .15s, border-color .15s;
+  }
+  .btn-primary{ background:var(--blue-fill); color:#fff; }
+  .btn-primary:hover{ background:var(--blue-hover); }
+  .btn-outline{ border-color:#56b0e8; color:#fff; background:transparent; }
+  .btn-outline:hover{ background:rgba(28,143,214,.2); border-color:#fff; }
+  .btn-sm{ min-height:42px; padding:9px 16px; font-size:.95rem; }
+  .btn svg{ flex:none; }
+
+  /* ---------- Hero ---------- */
+  .hero{
+    position:relative; overflow:hidden;
+    padding:36px 20px 48px;
+    /* faint circuit-trace ground, pure SVG, no request */
+    background-color:var(--navy-deep);
+    background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240' fill='none' stroke='%231c8fd6' stroke-opacity='.14' stroke-width='1.5'%3E%3Cpath d='M0 60h70l30 30h60l20-20h60M0 180h40l30-30h50l30 30h90M120 0v40l20 20M200 240v-50l-20-20h-40'/%3E%3Ccircle cx='160' cy='90' r='3.5'/%3E%3Ccircle cx='120' cy='150' r='3.5'/%3E%3C/svg%3E");
+    background-size:240px 240px;
+  }
+  .hero-inner{ max-width:1200px; margin:0 auto; display:grid; gap:32px; }
+  .hero h1{
+    font-family:var(--display); font-weight:400;
+    font-size:clamp(2.3rem, 9vw, 4.1rem); line-height:1.02; letter-spacing:-.025em;
+    margin:0 0 18px; color:#fff; text-wrap:balance; max-width:15ch;
+  }
+  .hero p.lead{ color:var(--ink-2); font-size:1.15rem; max-width:52ch; margin:0 0 26px; }
+  .cta{ display:flex; flex-direction:column; gap:12px; }
+  .cta .btn{ width:100%; }
+  .reassure{ margin:18px 0 0; padding:0; list-style:none; display:grid; gap:8px; font-size:.95rem; color:var(--ink-2); }
+  .reassure li{ display:flex; gap:10px; align-items:flex-start; }
+  .reassure li::before{ content:""; flex:none; margin-top:.62em; width:14px; height:2px; background:var(--lime); }
+
+  /* ---------- Before / after comparison ---------- */
+  .ba-wrap{ margin:0; }
+  .ba{
+    --pos:50%;
+    position:relative; width:100%;
+    aspect-ratio:4/3;                 /* matches the placeholder images */
+    border-radius:12px; overflow:hidden;
+    border:1px solid var(--line);
+    background:#0d2f63;
+    user-select:none; -webkit-user-select:none;
+    touch-action:pan-y;               /* vertical swipes still scroll the page: no scroll-jacking */
+    cursor:ew-resize;
+  }
+  .ba img{
+    position:absolute; inset:0; width:100%; height:100%;
+    object-fit:cover; display:block; pointer-events:none;
+    -webkit-user-drag:none;
+  }
+  .ba-layer{ position:absolute; inset:0; }
+  .ba-before{ clip-path:inset(0 calc(100% - var(--pos)) 0 0); }
+
+  .ba-label{
+    position:absolute; top:14px; z-index:2;
+    padding:6px 12px; border-radius:999px;
+    font-weight:700; font-size:.85rem; line-height:1.2;
+    background:rgba(7,31,69,.86); color:#fff;
+    border:1px solid rgba(255,255,255,.18);
+    backdrop-filter:blur(4px);
+  }
+  .ba-before .ba-label{ left:14px; }
+  .ba-after .ba-label{ right:14px; }
+  .ba-after .ba-label::before{
+    content:""; display:inline-block; width:8px; height:8px; border-radius:50%;
+    background:var(--lime); margin-right:8px; vertical-align:1px;
+  }
+
+  .ba-divider{
+    position:absolute; top:0; bottom:0; left:var(--pos); z-index:3;
+    width:3px; margin-left:-1.5px; background:#fff;
+    box-shadow:0 0 0 1px rgba(7,31,69,.35);
+    pointer-events:none;
+  }
+  .ba-handle{
+    position:absolute; top:50%; left:var(--pos); z-index:4;
+    width:52px; height:52px; margin:-26px 0 0 -26px;   /* 52px touch target */
+    border-radius:50%; border:3px solid #fff;
+    background:var(--blue-fill); color:#fff;
+    display:grid; place-items:center;
+    cursor:ew-resize; touch-action:none;               /* grabbing the handle itself never scrolls */
+    box-shadow:0 2px 10px rgba(0,0,0,.35);
+  }
+  .ba-handle:focus-visible{ outline:3px solid var(--lime); outline-offset:3px; }
+  .ba.dragging .ba-handle{ background:var(--blue-hover); }
+
+  /* A one-time nudge shows the divider moves. Only runs if motion is OK. */
+  .ba.hinting .ba-before, .ba.hinting .ba-divider, .ba.hinting .ba-handle{
+    transition:clip-path .6s ease-in-out, left .6s ease-in-out;
+  }
+
+  .ba-caption{ display:flex; justify-content:space-between; gap:12px; margin-top:10px; font-size:.88rem; color:var(--ink-3); }
+
+  /* ---------- Larger screens ---------- */
+  @media (min-width:560px){
+    .brand small{ display:inline; }
+    .cta{ flex-direction:row; flex-wrap:wrap; }
+    .cta .btn{ width:auto; }
+  }
+  @media (min-width:860px){
+    .top{ padding:16px 32px; }
+    .top nav a.plain{ display:inline-block; }
+    .hero{ padding:72px 32px 88px; }
+    .hero-inner{ grid-template-columns:minmax(0,5fr) minmax(0,7fr); gap:56px; align-items:center; }
+  }
+
+  /* ---------- Reduced motion ---------- */
+  @media (prefers-reduced-motion:reduce){
+    *,*::before,*::after{ transition:none !important; animation:none !important; }
+  }
+</style>
+</head>
+<body>
+<a class="skip" href="#hero">Skip to content</a>
+
+<header class="top">
+  <a class="brand" href="https://digilabs-itad.netlify.app/" aria-label="DigiLabs ITAD home">
+    <b>DIGI<span>LABS</span></b><small>ITAD &amp; e-waste recycling</small>
+  </a>
+  <nav aria-label="Main">
+    <a class="plain" href="https://digilabs-itad.netlify.app/services">Services</a>
+    <a class="plain" href="https://digilabs-itad.netlify.app/about">About</a>
+    <!-- Donate is always one tap away, on every screen size -->
+    <a class="btn btn-primary btn-sm" href="https://digilabs-itad.netlify.app/#intake">Donate</a>
+  </nav>
+</header>
+
+<main>
+  <section class="hero" id="hero" aria-labelledby="hero-title">
+    <div class="hero-inner">
+
+      <div>
+        <h1 id="hero-title">Your old tech deserves a second life.</h1>
+        <p class="lead">
+          Donate the laptops and phones collecting dust. We wipe every drive to NIST 800-88,
+          refurbish what still works, and get it back into use. You get a Certificate of
+          Destruction for your records.
+        </p>
+        <div class="cta">
+          <a class="btn btn-primary" href="https://digilabs-itad.netlify.app/#intake">Donate a device</a>
+          <a class="btn btn-outline" href="tel:7542746614">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1.9.4 1.8.7 2.7a2 2 0 0 1-.5 2.1L8 9.8a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.7.7a2 2 0 0 1 1.7 2z"/></svg>
+            Call 754-274-6614
+          </a>
+        </div>
+        <ul class="reassure">
+          <li>Pickup or drop-off in Broward, Miami-Dade and Palm Beach</li>
+          <li>Every drive wiped or destroyed, with a certificate</li>
+        </ul>
+      </div>
+
+      <figure class="ba-wrap">
+        <!--
+          SWAP THE PHOTOS:
+          Replace each img src with your own photo (same 4:3 shape works best,
+          e.g. 1600x1200). Update the alt text to describe your real photos.
+          Both images are lazy-loaded as requested. If this hero is the first
+          thing on the page, change loading="lazy" to loading="eager" on the
+          AFTER image so it shows up faster.
+        -->
+        <div class="ba" id="ba">
+          <div class="ba-layer ba-after">
+            <img
+              src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1600 1200'%3E%3Cdefs%3E%3ClinearGradient id='w' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0' stop-color='%23e9f3fb'/%3E%3Cstop offset='1' stop-color='%23cfe3f2'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='1600' height='1200' fill='url(%23w)'/%3E%3Crect x='0' y='820' width='1600' height='380' fill='%23c79a64'/%3E%3Crect x='0' y='820' width='1600' height='22' fill='%23a87b48'/%3E%3Crect x='1080' y='150' width='360' height='260' rx='10' fill='%23ffffff' stroke='%230a2a5c' stroke-width='8'/%3E%3Cpath d='M1130 220h260M1130 270h200M1130 320h230' stroke='%238cc832' stroke-width='14' stroke-linecap='round'/%3E%3Cg transform='translate(430 380)'%3E%3Crect x='0' y='0' width='740' height='450' rx='24' fill='%230a2a5c'/%3E%3Crect x='28' y='28' width='684' height='394' rx='8' fill='%231c8fd6'/%3E%3Cpath d='M80 330 L210 220 L320 290 L450 160 L640 300' stroke='%23ffffff' stroke-opacity='.5' stroke-width='10' fill='none'/%3E%3Ccircle cx='370' cy='170' r='62' fill='%238cc832'/%3E%3Cpath d='M340 172 l22 22 l40 -46' stroke='%23ffffff' stroke-width='14' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3Cpath d='M-70 450 h880 l-40 40 h-800 z' fill='%23324a70'/%3E%3C/g%3E%3Crect x='200' y='700' width='110' height='130' rx='14' fill='%238cc832'/%3E%3Cpath d='M230 700 q25 -120 70 -170 M255 700 q-40 -90 -95 -120 M280 700 q60 -60 120 -70' stroke='%235a7820' stroke-width='14' fill='none' stroke-linecap='round'/%3E%3Ctext x='800' y='1060' font-family='Arial,sans-serif' font-size='44' font-weight='700' fill='%2371502b' text-anchor='middle'%3EPLACEHOLDER: refurbished laptop back in use%3C/text%3E%3C/svg%3E"
+              alt="After: a refurbished laptop, data wiped, set up and ready on a clean desk"
+              width="1600" height="1200" loading="lazy" decoding="async">
+            <span class="ba-label">After</span>
+          </div>
+
+          <div class="ba-layer ba-before" id="ba-before">
+            <img
+              src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1600 1200'%3E%3Crect width='1600' height='1200' fill='%233a3f46'/%3E%3Crect x='0' y='860' width='1600' height='340' fill='%23292c31'/%3E%3Cg stroke='%23191b1f' stroke-width='6'%3E%3Crect x='250' y='640' width='520' height='70' rx='10' fill='%23565c64' transform='rotate(-6 510 675)'/%3E%3Crect x='300' y='560' width='480' height='70' rx='10' fill='%23646a73' transform='rotate(4 540 595)'/%3E%3Crect x='220' y='740' width='600' height='80' rx='10' fill='%234b5058'/%3E%3Crect x='860' y='520' width='300' height='330' rx='12' fill='%2355595f'/%3E%3Crect x='890' y='550' width='240' height='160' fill='%23202226'/%3E%3Crect x='1180' y='600' width='240' height='250' rx='10' fill='%235d6168' transform='rotate(8 1300 725)'/%3E%3Crect x='560' y='450' width='420' height='70' rx='10' fill='%2370767e' transform='rotate(-10 770 485)'/%3E%3C/g%3E%3Cg fill='none' stroke='%23111215' stroke-width='12' stroke-linecap='round'%3E%3Cpath d='M180 860 C 320 760, 420 980, 560 880 S 820 760, 900 900 S 1180 1000, 1300 880'/%3E%3Cpath d='M260 900 C 360 1010, 520 820, 640 960 S 960 1040, 1080 930'/%3E%3Cpath d='M820 880 c 60 -80 160 -40 130 30 s -160 60 -100 -40 s 200 -20 240 60'/%3E%3C/g%3E%3Cg fill='none' stroke='%23c8a13a' stroke-width='8' stroke-linecap='round'%3E%3Cpath d='M1060 860 C 1120 800, 1220 900, 1280 840 S 1420 900, 1460 860'/%3E%3C/g%3E%3Ctext x='800' y='1080' font-family='Arial,sans-serif' font-size='44' font-weight='700' fill='%23aeb4bb' text-anchor='middle'%3EPLACEHOLDER: closet of old laptops and cables%3C/text%3E%3C/svg%3E"
+              alt="Before: a pile of old laptops and tangled cables sitting unused in a closet"
+              width="1600" height="1200" loading="lazy" decoding="async">
+            <span class="ba-label">Before</span>
+          </div>
+
+          <div class="ba-divider" aria-hidden="true"></div>
+          <div class="ba-handle" id="ba-handle"
+               role="slider" tabindex="0"
+               aria-label="Before and after comparison. Move to show more of the before or after photo."
+               aria-controls="ba-before"
+               aria-valuemin="0" aria-valuemax="100" aria-valuenow="50"
+               aria-valuetext="Showing half before, half after">
+            <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l-6 6 6 6M15 6l6 6-6 6"/></svg>
+          </div>
+        </div>
+        <figcaption class="ba-caption">
+          <span>Drag the handle, or use the arrow keys, to compare.</span>
+        </figcaption>
+      </figure>
+
+    </div>
+  </section>
+</main>
+
+<script>
+(function () {
+  var root = document.getElementById('ba');
+  var handle = document.getElementById('ba-handle');
+  if (!root || !handle) return;
+
+  var pos = 50;
+  var interacted = false;
+  var reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+
+  function describe(p) {
+    if (p <= 2) return 'Showing the after photo';
+    if (p >= 98) return 'Showing the before photo';
+    return p + ' percent before, ' + (100 - p) + ' percent after';
+  }
+
+  function setPos(p) {
+    pos = Math.max(0, Math.min(100, p));
+    var rounded = Math.round(pos);
+    root.style.setProperty('--pos', pos + '%');
+    handle.setAttribute('aria-valuenow', String(rounded));
+    handle.setAttribute('aria-valuetext', describe(rounded));
+  }
+
+  function posFromEvent(e) {
+    var r = root.getBoundingClientRect();
+    return ((e.clientX - r.left) / r.width) * 100;
+  }
+
+  function stopHint() {
+    interacted = true;
+    root.classList.remove('hinting');
+  }
+
+  /* ---- Pointer: mouse, pen and touch ----
+     The image area uses touch-action: pan-y, so a vertical swipe scrolls the
+     page as normal (the browser cancels our pointer). Only sideways drags move
+     the divider. A touch tap on the image does not jump the divider, so a
+     scroll that starts on the image never changes it by accident. */
+  var dragging = false;
+
+  root.addEventListener('pointerdown', function (e) {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    stopHint();
+    dragging = true;
+    root.classList.add('dragging');
+    try { root.setPointerCapture(e.pointerId); } catch (_) {}
+    if (e.pointerType === 'mouse' || e.target === handle || handle.contains(e.target)) {
+      setPos(posFromEvent(e));
+    }
+  });
+
+  root.addEventListener('pointermove', function (e) {
+    if (!dragging) return;
+    setPos(posFromEvent(e));
+  });
+
+  function endDrag(e) {
+    if (!dragging) return;
+    dragging = false;
+    root.classList.remove('dragging');
+    try { root.releasePointerCapture(e.pointerId); } catch (_) {}
+  }
+  root.addEventListener('pointerup', endDrag);
+  root.addEventListener('pointercancel', endDrag);   // e.g. the browser took over for a vertical scroll
+  root.addEventListener('lostpointercapture', function () {
+    dragging = false;
+    root.classList.remove('dragging');
+  });
+
+  /* ---- Keyboard (WAI-ARIA slider pattern) ---- */
+  handle.addEventListener('keydown', function (e) {
+    var step = e.shiftKey ? 10 : 2;
+    var next = null;
+    switch (e.key) {
+      case 'ArrowLeft': case 'ArrowDown': next = pos - step; break;
+      case 'ArrowRight': case 'ArrowUp': next = pos + step; break;
+      case 'PageDown': next = pos - 10; break;
+      case 'PageUp': next = pos + 10; break;
+      case 'Home': next = 0; break;
+      case 'End': next = 100; break;
+    }
+    if (next !== null) {
+      e.preventDefault();   // only for keys we handle; Tab and others behave normally
+      stopHint();
+      setPos(next);
+    }
+  });
+
+  /* ---- One-time hint ----
+     When the comparison first scrolls into view, the divider nudges once so
+     people can see it moves. Skipped entirely under prefers-reduced-motion,
+     and cancelled the moment someone touches it. */
+  function hint() {
+    if (interacted || reduceMotion.matches) return;
+    root.classList.add('hinting');
+    var steps = [38, 62, 50];
+    var i = 0;
+    (function next() {
+      if (interacted || i >= steps.length) { root.classList.remove('hinting'); return; }
+      setPos(steps[i++]);
+      setTimeout(next, 650);
+    })();
+  }
+
+  if ('IntersectionObserver' in window) {
+    var io = new IntersectionObserver(function (entries) {
+      if (entries[0].isIntersecting) {
+        io.disconnect();
+        setTimeout(hint, 500);
+      }
+    }, { threshold: 0.6 });
+    io.observe(root);
+  }
+
+  setPos(50);
+})();
+</script>
+</body>
+</html>
