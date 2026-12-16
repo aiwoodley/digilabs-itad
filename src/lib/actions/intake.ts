@@ -51,6 +51,7 @@ export interface IntakeInput {
   attest_backup: boolean;
   attest_privacy: boolean;
   user_agent?: string;
+  website?: string; // honeypot: hidden from people, bots fill it in
 }
 
 // All validation, field truncation, regulatory flagging (HIPAA/GLBA/FERPA/FIPA)
@@ -68,7 +69,11 @@ export async function submitIntake(input: IntakeInput): Promise<{ ok: true; jobN
       : "Something went wrong. Please call 754-274-6614 and we'll take it over the phone.";
     return { ok: false, error: msg };
   }
-  const jobNumber = data as string;
+  // The RPC prefixes "~" when it quarantined the request as spam: no confirmation email then.
+  const raw = data as string;
+  const quarantined = raw.startsWith("~");
+  const jobNumber = quarantined ? raw.slice(1) : raw;
+  if (quarantined) return { ok: true, jobNumber };
   const summary = lines
     .filter((l) => l.device_type)
     .map((l) => `${l.quantity} × ${l.device_type}${l.brand_model ? ` (${l.brand_model})` : ""}`)

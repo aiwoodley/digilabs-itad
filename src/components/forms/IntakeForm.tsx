@@ -37,6 +37,7 @@ export function IntakeForm({ defaultType = "individual" }: { defaultType?: "indi
   const [dataTypes, setDataTypes] = useState<string[]>([]);
   const [lines, setLines] = useState<IntakeLine[]>([blankLine()]);
   const [att, setAtt] = useState({ owner: false, authorized: false, destruction: false, backup: false, privacy: false });
+  const [website, setWebsite] = useState(""); // honeypot
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<{ ok: boolean; msg: string } | null>(null);
 
@@ -58,6 +59,7 @@ export function IntakeForm({ defaultType = "individual" }: { defaultType?: "indi
       lines,
       attest_owner: att.owner, attest_authorized: att.authorized, attest_destruction: att.destruction,
       attest_backup: att.backup, attest_privacy: att.privacy,
+      website,
       user_agent: typeof navigator !== "undefined" ? navigator.userAgent : "",
     });
     setBusy(false);
@@ -72,6 +74,9 @@ export function IntakeForm({ defaultType = "individual" }: { defaultType?: "indi
 
   return (
     <form className="stack intake" onSubmit={onSubmit}>
+      <div aria-hidden="true" style={{ position: "absolute", left: "-10000px", width: 1, height: 1, overflow: "hidden" }}>
+        <label>Website<input type="text" name="website" tabIndex={-1} autoComplete="off" value={website} onChange={(e) => setWebsite(e.target.value)} /></label>
+      </div>
       <div className="seg" role="radiogroup" aria-label="Who is this for?">
         <button type="button" className={!isBiz ? "on" : ""} onClick={() => setClientType("individual")} aria-pressed={!isBiz}>Individual / household</button>
         <button type="button" className={isBiz ? "on" : ""} onClick={() => setClientType("business")} aria-pressed={isBiz}>Business / organization</button>
