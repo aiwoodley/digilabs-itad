@@ -63,7 +63,7 @@ export async function submitIntake(input: IntakeInput): Promise<{ ok: true; jobN
   const lines = (input.lines ?? []).map((l) => ({ ...l, crt: l.crt || /CRT/i.test(l.device_type) }));
 
   // Bot check: verified here on the server, never trusted from the browser.
-  const turnstileSecret = process.env.TURNSTILE_SECRET_KEY;
+  const turnstileSecret = runtimeEnv("TURNSTILE_SECRET_KEY");
   if (turnstileSecret) {
     const ok = await verifyTurnstile(turnstileSecret, input.captcha_token);
     if (!ok) return { ok: false, error: "The quick security check didn't go through. Please try it again, or call 754-274-6614." };
@@ -75,7 +75,7 @@ export async function submitIntake(input: IntakeInput): Promise<{ ok: true; jobN
   // intake_secret proves the request came through this server (and its bot check).
   // The database rejects direct calls without it once the secret is set there.
   const { data, error } = await supabase.rpc("itad_submit_intake", {
-    p: { ...rest, lines, intake_secret: process.env.ITAD_INTAKE_SECRET || undefined },
+    p: { ...rest, lines, intake_secret: runtimeEnv("ITAD_INTAKE_SECRET") || undefined },
   });
   if (error || !data) {
     console.error("itad_submit_intake failed", error);
@@ -111,4 +111,11 @@ async function verifyTurnstile(secret: string, token?: string): Promise<boolean>
     console.error("turnstile verify failed", e);
     return false;
   }
+}
+
+// Read secrets at request time only. A computed key keeps the bundler from
+// inlining or tracking the value at build time.
+function runtimeEnv(name: string): string | undefined {
+  const env = process.env as Record<string, string | undefined>;
+  return env[name];
 }
