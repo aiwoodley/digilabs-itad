@@ -2,48 +2,60 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useEffect, useState } from "react";
+import { PhoneIcon, PHONE_DISPLAY, PHONE_HREF } from "./Icons";
 
-// Simple horizontal nav — this is a plain marketing site, not subject to the
-// Education site's hamburger-only nav requirement.
 const NAV_LINKS = [
-  { href: "/", label: "Home" },
   { href: "/services", label: "Services" },
+  { href: "/get-involved", label: "Get involved" },
   { href: "/pledge", label: "Pledge" },
-  { href: "/get-involved", label: "Get Involved" },
   { href: "/about", label: "About" },
 ];
 
 export function SiteHeader() {
   const pathname = usePathname();
+  const [open, setOpen] = useState(false);
+
+  // Close the mobile menu after navigating.
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setOpen(false);
+  }, [pathname]);
 
   return (
     <header className="site">
+      <a href="#main" className="skip-link">Skip to content</a>
       <div className="nav">
-        <Link href="/" className="brand">
-          <img
-            src="/assets/digilabs-icon.png"
-            className="brand-mark spin-hover"
-            alt="DigiLabs recycling logo"
-          />
+        <Link href="/" className="brand" aria-label="DigiLabs ITAD home">
+          <img src="/assets/digilabs-icon.png" className="brand-mark" alt="" />
           <div>
             <div className="brand-name">
               DIGI<span>LABS</span>
             </div>
-            <span className="brand-tag">ITAD &amp; E-Waste Recycling</span>
+            <span className="brand-tag">ITAD &amp; e-waste recycling</span>
           </div>
         </Link>
-        <nav className="links">
+        <button
+          type="button"
+          className="menu-toggle"
+          aria-expanded={open}
+          aria-controls="site-nav"
+          onClick={() => setOpen((o) => !o)}
+        >
+          {open ? "Close" : "Menu"}
+        </button>
+        <nav id="site-nav" className={`links${open ? " open" : ""}`} aria-label="Main">
           {NAV_LINKS.map((link) => (
             <Link
               key={link.href}
               href={link.href}
-              className={pathname === link.href ? "active" : undefined}
+              aria-current={pathname === link.href ? "page" : undefined}
             >
               {link.label}
             </Link>
           ))}
-          <a href="tel:7542746614" className="nav-cta">
-            Call 754-274-6614
+          <a href={PHONE_HREF} className="btn btn-primary">
+            <PhoneIcon size={16} /> {PHONE_DISPLAY}
           </a>
         </nav>
       </div>

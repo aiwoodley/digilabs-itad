@@ -52,7 +52,7 @@ export function PledgeWall() {
   if (pledges.length === 0) {
     return (
       <div className="wall" id="pledge-wall">
-        <p className="wall-empty">Be the first pledge to appear on this wall — submit yours above.</p>
+        <p className="wall-empty">No pledges yet. Sign the pledge to be the first name here.</p>
       </div>
     );
   }
