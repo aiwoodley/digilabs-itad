@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { Fragment, useCallback, useEffect, useState } from "react";
 import { sb, fmtDate, fmtDateTime, money, addDocument, signedUrl, sha256Hex, uploadFile, errMsg, toCsv, downloadText } from "@/lib/itad/db";
 import { buildCertificatePdf, type CertSnapshot } from "@/lib/itad/certificate";
 import { useAdmin, Msg, StatusPill } from "@/components/admin/AdminShell";
@@ -13,6 +13,12 @@ type Row = Record<string, any>;
 const JOB_STATUSES = ["new", "quoted", "scheduled", "picked_up", "received", "processing", "closed", "cancelled"];
 const DOC_TYPES = ["service_agreement", "baa", "work_order", "asset_release", "lease_release", "quote", "invoice", "photo", "wipe_log", "other"];
 const DEVICE_TYPES = ["Laptop", "Desktop", "All-in-one", "Server", "Monitor", "Phone", "Tablet", "Switch", "Router/Firewall", "Access point", "Printer", "Loose drive", "UPS", "Other"];
+const TECHNIQUES: Record<string, string[]> = {
+  destroy: ["Shred", "Crush / punch", "Disintegrate", "Sent to partner for shredding"],
+  purge: ["Cryptographic erase", "ATA Secure Erase (Enhanced)", "NVMe Sanitize (block/crypto)", "Degauss"],
+  clear: ["Single-pass overwrite", "ATA/NVMe format (user data)", "Factory reset (mobile, encrypted)"],
+};
+const hasPass = (m: Row) => (m.itad_sanitization ?? []).some((s: Row) => s.result === "pass");
 
 const CUSTODY_STATEMENT = (job: Row, n: number, who: string) =>
   `I confirm that ${n} device(s) listed on job ${job.job_number} were released by ${job.business_name || job.contact_name} and received into DigiLabs ITAD custody on ${new Date().toLocaleString("en-US")} (collected by ${who}). The client authorizes DigiLabs ITAD to sanitize or destroy all data and to refurbish, resell, donate or recycle the equipment.`;
@@ -33,6 +39,11 @@ export default function JobDetail() {
   const [sigFor, setSigFor] = useState<null | "client" | "digilabs">(null);
   const [signerName, setSignerName] = useState("");
   const [busy, setBusy] = useState(false);
+  const [delFor, setDelFor] = useState<string | null>(null);
+  const [delReason, setDelReason] = useState("");
+  const [showVoid, setShowVoid] = useState(false);
+  const [drSel, setDrSel] = useState<string[]>([]);
+  const [dr, setDr] = useState({ nist_method: "destroy", technique: TECHNIQUES.destroy[0], tool: "", result: "pass", verification: "Visual confirmation of destroyed media" });
 
   const blankAsset = { device_type: "Laptop", make: "", model: "", serial_number: "", client_asset_tag: "", has_storage: true, lock_status: "none", third_party_config: false, grade: "", condition_notes: "", location: "Van", status: "collected", drive_serial: "", drive_type: "ssd", drive_gb: "" };
   const [na, setNa] = useState<Row>(blankAsset);
@@ -142,11 +153,46 @@ export default function JobDetail() {
     const url = URL.createObjectURL(blob); window.open(url, "_blank");
   }, "Certificate issued and saved to documents.");
 
+  // "Delete" = void. The ledger forbids hard deletes (custody events reference every asset),
+  // so the device and its drives are voided with a reason and drop out of the job and certificate.
+  const deleteDevice = (a: Row) => act(async () => {
+    const reason = delReason.trim();
+    if (!reason) throw new Error("Give a reason for deleting this device (e.g. logged twice, wrong job).");
+    must(await sb().from("itad_assets").update({ status: "void", void_reason: reason }).eq("id", a.id));
+    const mIds = media.filter((m) => m.asset_id === a.id && m.status !== "void").map((m) => m.id);
+    if (mIds.length) must(await sb().from("itad_storage_media").update({ status: "void", void_reason: `Device ${a.asset_tag} deleted: ${reason}` }).in("id", mIds));
+    setDelFor(null); setDelReason("");
+  }, `Device ${a.asset_tag} deleted from this job.`);
+
+  const markNoDrive = (a: Row) => act(async () => {
+    must(await sb().from("itad_assets").update({ has_storage: false }).eq("id", a.id));
+  }, `${a.asset_tag} marked as having no storage.`);
+
+  const recordDestruction = () => act(async () => {
+    if (!drSel.length) throw new Error("Select at least one drive.");
+    const errs: string[] = [];
+    for (const mid of drSel) {
+      const { error } = await sb().from("itad_sanitization").insert({
+        media_id: mid, nist_method: dr.nist_method, technique: dr.technique, tool: dr.tool || null,
+        result: dr.result, verification: dr.verification || null, technician: admin.name,
+      });
+      if (error) errs.push(`${media.find((m) => m.id === mid)?.media_tag}: ${error.message}`);
+    }
+    setDrSel([]);
+    if (errs.length) throw new Error(errs.join(" · "));
+  }, `${drSel.length} drive(s) recorded.`);
+
   const flags: string[] = job.regulatory_flags ?? [];
   const hasBaa = docs.some((d) => d.doc_type === "baa" && !d.voided);
   const declared = lines.reduce((t, l) => t + (l.quantity ?? 0), 0);
-  const unsanitized = media.filter((m) => m.status === "pending" || m.status === "failed").length;
   const clientSigned = sigs.some((s) => s.signer_role === "client");
+  const liveAssets = assets.filter((a) => a.status !== "void");
+  const voidAssets = assets.filter((a) => a.status === "void");
+  const pendingDrives = media.filter((m) => !["void", "to_partner"].includes(m.status) && !hasPass(m));
+  const noDriveLogged = liveAssets.filter((a) => a.has_storage && !media.some((m) => m.asset_id === a.id && m.status !== "void"));
+  const certReady = liveAssets.length > 0 && pendingDrives.length === 0 && noDriveLogged.length === 0;
+  const certDoc = (num: string) => docs.find((d) => d.doc_type === "certificate" && (d.file_name ?? "").startsWith(num));
+  const shownAssets = showVoid ? assets : liveAssets;
 
   return (
     <div className="stack">
@@ -256,24 +302,43 @@ export default function JobDetail() {
       </div>
 
       <div className="panel">
-        <div className="adm-row-head"><h2 className="mt0">Devices ({assets.length})</h2>
-          <button className="btn btn-outline" onClick={() => downloadText(`${job.job_number}-devices.csv`, toCsv(assets))}>Export CSV</button></div>
+        <div className="adm-row-head"><h2 className="mt0">Devices ({liveAssets.length})</h2>
+          <div className="adm-actions">
+            {voidAssets.length > 0 && <button className="link-btn" onClick={() => setShowVoid(!showVoid)}>{showVoid ? "Hide" : "Show"} deleted ({voidAssets.length})</button>}
+            <button className="btn btn-outline" onClick={() => downloadText(`${job.job_number}-devices.csv`, toCsv(assets))}>Export CSV</button>
+          </div></div>
         <table className="adm-table">
-          <thead><tr><th>Tag</th><th>Device</th><th>Serial</th><th>Drives</th><th>Locks</th><th>Status</th><th>Location</th></tr></thead>
-          <tbody>{assets.map((a) => {
-            const ms = media.filter((m) => m.asset_id === a.id);
+          <thead><tr><th>Tag</th><th>Device</th><th>Serial</th><th>Drives</th><th>Locks</th><th>Status</th><th>Location</th><th></th></tr></thead>
+          <tbody>{shownAssets.map((a) => {
+            const ms = media.filter((m) => m.asset_id === a.id && (a.status === "void" || m.status !== "void"));
+            const isVoid = a.status === "void";
             return (
-              <tr key={a.id}>
-                <td><Link href={`/admin/assets/${a.id}`}>{a.asset_tag}</Link></td>
-                <td>{a.device_type} {[a.make, a.model].filter(Boolean).join(" ")}</td>
-                <td className="mono">{a.serial_number || "—"}</td>
-                <td>{a.has_storage ? (ms.length ? ms.map((m) => `${m.media_tag} ${m.status}`).join(", ") : "⚠ none logged") : "n/a"}</td>
-                <td>{a.lock_status}{a.third_party_config ? " · 3rd-party cfg" : ""}</td>
-                <td><StatusPill s={a.status} /></td>
-                <td>{a.location || "—"}</td>
-              </tr>
+              <Fragment key={a.id}>
+                <tr style={isVoid ? { opacity: 0.55 } : undefined}>
+                  <td><Link href={`/admin/assets/${a.id}`}>{a.asset_tag}</Link></td>
+                  <td>{a.device_type} {[a.make, a.model].filter(Boolean).join(" ")}</td>
+                  <td className="mono">{a.serial_number || "—"}</td>
+                  <td>{a.has_storage ? (ms.length ? ms.map((m) => `${m.media_tag} ${m.status}`).join(", ") : "⚠ none logged") : "n/a"}</td>
+                  <td>{a.lock_status}{a.third_party_config ? " · 3rd-party cfg" : ""}</td>
+                  <td><StatusPill s={a.status} />{isVoid && a.void_reason ? <div className="form-note">{a.void_reason}</div> : null}</td>
+                  <td>{a.location || "—"}</td>
+                  <td>{!isVoid && <button className="link-btn" style={{ color: "#b42318" }} disabled={busy} onClick={() => { setDelFor(delFor === a.id ? null : a.id); setDelReason(""); }}>Delete</button>}</td>
+                </tr>
+                {delFor === a.id && (
+                  <tr><td colSpan={8}>
+                    <div className="adm-warn stack">
+                      <span>Delete <strong>{a.asset_tag}</strong> ({a.device_type} {a.serial_number || ""}) from this job?{ms.length ? ` Its ${ms.length} drive(s) are removed too.` : ""} It stays in the audit log and chain of custody, but won&apos;t count toward the job or appear on new certificates.{certs.some((c) => c.status === "issued") ? " A certificate that's already issued still lists it, so void that certificate and issue a new one." : ""}</span>
+                      <div className="adm-actions">
+                        <input type="text" placeholder="Reason (required), e.g. logged twice" value={delReason} onChange={(e) => setDelReason(e.target.value)} style={{ flex: 1, minWidth: 220 }} />
+                        <button className="btn btn-primary" style={{ background: "#b42318", borderColor: "#b42318" }} disabled={busy || !delReason.trim()} onClick={() => deleteDevice(a)}>Delete device</button>
+                        <button className="btn btn-outline" onClick={() => setDelFor(null)}>Cancel</button>
+                      </div>
+                    </div>
+                  </td></tr>
+                )}
+              </Fragment>
             );
-          })}{!assets.length && <tr><td colSpan={7} className="form-note">No devices logged yet.</td></tr>}</tbody>
+          })}{!shownAssets.length && <tr><td colSpan={8} className="form-note">No devices logged yet.</td></tr>}</tbody>
         </table>
       </div>
 
@@ -293,9 +358,59 @@ export default function JobDetail() {
 
         <div className="panel stack">
           <h2 className="mt0">Certificate of Destruction</h2>
-          <p className="form-note mt0">Issues only when every device is logged and every drive has a passing wipe or destruction record. {unsanitized > 0 ? `${unsanitized} drive(s) still pending — see the Wipe queue.` : ""}</p>
-          <button className="btn btn-primary" disabled={busy} onClick={issueCert}>Issue certificate (PDF)</button>
-          <ul className="adm-list">{certs.map((c) => <li key={c.id}>{c.certificate_number} · {c.status} · {fmtDateTime(c.issued_at)} · {c.issued_by}</li>)}{!certs.length && <li className="form-note">None issued.</li>}</ul>
+          <ul className="adm-list" style={{ listStyle: "none", paddingLeft: 0 }}>
+            <li>{liveAssets.length > 0 ? "✅" : "⬜"} {liveAssets.length} device(s) logged</li>
+            <li>{noDriveLogged.length === 0 ? "✅" : "⬜"} Every device with storage has its drive logged</li>
+            <li>{pendingDrives.length === 0 ? "✅" : "⬜"} Every drive has a passing wipe or destruction record{pendingDrives.length ? ` (${pendingDrives.length} pending)` : ""}</li>
+          </ul>
+
+          {noDriveLogged.length > 0 && (
+            <div className="stack">
+              <h3 className="mb0">Devices marked “has storage” with no drive logged</h3>
+              <ul className="adm-list">{noDriveLogged.map((a) => (
+                <li key={a.id}><Link href={`/admin/assets/${a.id}`}>{a.asset_tag}</Link> {a.device_type} {a.serial_number || ""} · <Link href={`/admin/assets/${a.id}`}>add drive</Link> · <button className="link-btn" disabled={busy} onClick={() => markNoDrive(a)}>no storage inside</button></li>
+              ))}</ul>
+            </div>
+          )}
+
+          {pendingDrives.length > 0 && (
+            <div className="stack">
+              <h3 className="mb0">Record destruction for pending drives</h3>
+              <table className="adm-table">
+                <thead><tr><th><input type="checkbox" checked={drSel.length === pendingDrives.length} onChange={(e) => setDrSel(e.target.checked ? pendingDrives.map((m) => m.id) : [])} /></th><th>Drive</th><th>In device</th><th>Serial</th><th>Status</th></tr></thead>
+                <tbody>{pendingDrives.map((m) => (
+                  <tr key={m.id}>
+                    <td><input type="checkbox" checked={drSel.includes(m.id)} onChange={(e) => setDrSel(e.target.checked ? [...drSel, m.id] : drSel.filter((x) => x !== m.id))} /></td>
+                    <td>{m.media_tag} {(m.media_type ?? "").toUpperCase()}</td>
+                    <td>{assets.find((a) => a.id === m.asset_id)?.asset_tag ?? "loose"}</td>
+                    <td className="mono">{m.media_serial || "—"}</td>
+                    <td>{m.status}</td>
+                  </tr>
+                ))}</tbody>
+              </table>
+              <div className="row2">
+                <div className="field"><label>NIST method</label>
+                  <select value={dr.nist_method} onChange={(e) => setDr({ ...dr, nist_method: e.target.value, technique: TECHNIQUES[e.target.value][0] })}><option value="destroy">Destroy</option><option value="purge">Purge</option><option value="clear">Clear</option></select></div>
+                <div className="field"><label>Technique</label>
+                  <select value={dr.technique} onChange={(e) => setDr({ ...dr, technique: e.target.value })}>{TECHNIQUES[dr.nist_method].map((t) => <option key={t}>{t}</option>)}</select></div>
+              </div>
+              <div className="row2">
+                <div className="field"><label>Tool / equipment</label><input type="text" placeholder="e.g. drive shredder, Blancco" value={dr.tool} onChange={(e) => setDr({ ...dr, tool: e.target.value })} /></div>
+                <div className="field"><label>Result</label>
+                  <select value={dr.result} onChange={(e) => setDr({ ...dr, result: e.target.value })}><option value="pass">Pass</option><option value="fail">Fail</option></select></div>
+              </div>
+              <div className="field"><label>Verification</label><input type="text" value={dr.verification} onChange={(e) => setDr({ ...dr, verification: e.target.value })} /></div>
+              <button className="btn btn-outline" disabled={busy || !drSel.length} onClick={recordDestruction}>Record for {drSel.length} selected drive(s)</button>
+              <p className="form-note mb0">Records are permanent and are logged under your name. To attach a wipe report file, use the <Link href="/admin/sanitize">Wipe queue</Link>.</p>
+            </div>
+          )}
+
+          <button className="btn btn-primary" disabled={busy || !certReady} onClick={issueCert}>Issue Certificate of Destruction (PDF)</button>
+          {!certReady && <p className="form-note mt0">Finish the checklist above to issue.</p>}
+          <ul className="adm-list">{certs.map((c) => {
+            const d = certDoc(c.certificate_number);
+            return <li key={c.id}>{c.certificate_number} · {c.status} · {fmtDateTime(c.issued_at)} · {c.issued_by}{d ? <> · <button className="link-btn" onClick={() => openDoc(d.storage_path)}>download PDF</button></> : null}</li>;
+          })}{!certs.length && <li className="form-note">None issued.</li>}</ul>
         </div>
       </div>
 
