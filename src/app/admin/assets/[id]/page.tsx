@@ -4,6 +4,8 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { sb, fmtDateTime, money, addDocument, signedUrl, errMsg } from "@/lib/itad/db";
+import { DeleteDevice } from "@/components/admin/DeleteDevice";
+import { voidDevice } from "@/lib/itad/flow";
 import { useAdmin, Msg, StatusPill } from "@/components/admin/AdminShell";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -19,6 +21,7 @@ export default function AssetDetail() {
   const [docs, setDocs] = useState<any[]>([]);
   const [sales, setSales] = useState<any[]>([]);
   const [msg, setMsg] = useState<{ ok: boolean; t: string } | null>(null);
+  const [del, setDel] = useState(false);
   const [nm, setNm] = useState({ media_serial: "", media_type: "ssd", capacity_gb: "" });
   const [sale, setSale] = useState<any>({ channel: "ebay", listing_id: "", order_number: "", sale_date: "", sale_price: "", platform_fees: "", shipping_cost: "", refurb_cost: "", status: "listed", notes: "" });
 
@@ -45,6 +48,7 @@ export default function AssetDetail() {
     if (edit.status === "void" && !edit.void_reason) throw new Error("Give a reason for voiding.");
     const f = ["device_type", "make", "model", "serial_number", "client_asset_tag", "cpu", "ram_gb", "storage_summary", "grade", "lock_status", "lock_type", "third_party_config", "condition_notes", "status", "disposition", "location", "void_reason", "has_storage"];
     const p: any = {}; f.forEach((k) => (p[k] = edit[k] === "" ? null : edit[k]));
+    if (edit.status === "void" && a.status !== "void") await voidDevice(id, a.asset_tag, edit.void_reason);
     must(await sb().from("itad_assets").update(p).eq("id", id));
   }, "Device saved.");
 
@@ -89,7 +93,8 @@ export default function AssetDetail() {
   return (
     <div className="stack">
       <p className="form-note mb0"><Link href={`/admin/jobs/${a.job_id}`}>← {a.itad_jobs?.job_number} · {a.itad_jobs?.business_name || a.itad_jobs?.contact_name}</Link></p>
-      <div className="adm-row-head"><h1 className="adm-h1">{a.asset_tag} · {a.device_type} {[a.make, a.model].filter(Boolean).join(" ")}</h1><StatusPill s={a.status} /></div>
+      <div className="adm-row-head"><h1 className="adm-h1">{a.asset_tag} · {a.device_type} {[a.make, a.model].filter(Boolean).join(" ")}</h1><div className="adm-actions"><StatusPill s={a.status} />{a.status !== "void" && <button className="link-btn danger" onClick={() => setDel(!del)}>Delete device</button>}</div></div>
+      {del && <DeleteDevice device={a} onCancel={() => setDel(false)} onDone={() => { setDel(false); setMsg({ ok: true, t: `${a.asset_tag} deleted.` }); load(); }} />}
       <Msg m={msg} />
       {a.lock_status === "locked" && <p className="adm-warn">Device is locked. It can&apos;t be wiped until the lock is released (mark released or attach release proof).</p>}
       {a.third_party_config && !a.lock_release_doc_id && <p className="adm-warn">Carries another organization&apos;s configuration. Attach their asset-release letter before wiping.</p>}
@@ -97,8 +102,9 @@ export default function AssetDetail() {
       <div className="grid grid-2">
         <div className="panel stack">
           <h2 className="mt0">Details</h2>
+          <p className="form-note mb0">DigiLabs ID <strong className="mono">{a.asset_tag}</strong> (permanent, assigned automatically)</p>
           <div className="row2">{E("make", "Make")}{E("model", "Model")}</div>
-          <div className="row2">{E("serial_number", "Serial #")}{E("client_asset_tag", "Client asset tag")}</div>
+          <div className="row2">{E("serial_number", "Serial # (optional)")}{E("client_asset_tag", "Client asset tag")}</div>
           <div className="row2">{E("cpu", "CPU")}{E("ram_gb", "RAM (GB)", "number")}</div>
           <div className="row2">{E("storage_summary", "Storage summary")}{E("location", "Location")}</div>
           <div className="row2">

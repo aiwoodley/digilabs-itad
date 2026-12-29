@@ -86,11 +86,11 @@ export async function buildCertificatePdf(s: CertSnapshot, hash: string, signatu
     y -= 10;
   };
 
-  table("DEVICES", [["TAG", 70], ["TYPE", 90], ["MAKE / MODEL", 140], ["SERIAL", 110], ["CLIENT TAG", 60], ["DISPOSITION", 60]],
-    s.assets.map((a) => [a.asset_tag, a.device_type, [a.make, a.model].filter(Boolean).join(" "), a.serial_number || "", a.client_asset_tag || "", a.disposition || a.status]));
+  table("DEVICES", [["DIGILABS ID", 70], ["TYPE", 90], ["MAKE / MODEL", 140], ["SERIAL", 110], ["CLIENT TAG", 60], ["DISPOSITION", 60]],
+    s.assets.map((a) => [a.asset_tag, a.device_type, [a.make, a.model].filter(Boolean).join(" "), a.serial_number || "Not recorded", a.client_asset_tag || "", a.disposition || a.status]));
   if (s.media.length)
     table("STORAGE MEDIA — NIST 800-88 RECORD", [["MEDIA", 62], ["IN ASSET", 62], ["SERIAL", 90], ["TYPE", 36], ["METHOD", 50], ["TECHNIQUE / TOOL", 116], ["RESULT", 36], ["DATE", 64]],
-      s.media.map((m) => [m.media_tag, m.asset_tag || "loose", m.media_serial || "", (m.media_type || "").toUpperCase(), m.nist_method.toUpperCase(), [m.technique, m.tool].filter(Boolean).join(" / "), m.result.toUpperCase(), new Date(m.performed_at).toLocaleDateString("en-US")]));
+      s.media.map((m) => [m.media_tag, m.asset_tag || "loose", m.media_serial || "Not recorded", (m.media_type || "").toUpperCase(), m.nist_method.toUpperCase(), [m.technique, m.tool].filter(Boolean).join(" / "), m.result.toUpperCase(), new Date(m.performed_at).toLocaleDateString("en-US")]));
   if (s.transfers.length)
     table("DOWNSTREAM TRANSFERS", [["TRANSFER", 90], ["PROCESSOR", 170], ["R2v3 CERT #", 100], ["THEIR CERT #", 100], ["DATE", 56]],
       s.transfers.map((t) => [t.transfer_number, t.partner, t.r2_cert_number || "", t.partner_cert_number || "pending", t.transfer_date || ""]));

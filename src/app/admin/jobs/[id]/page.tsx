@@ -7,6 +7,8 @@ import { sb, fmtDate, fmtDateTime, money, addDocument, signedUrl, sha256Hex, upl
 import { buildCertificatePdf, type CertSnapshot } from "@/lib/itad/certificate";
 import { useAdmin, Msg, StatusPill } from "@/components/admin/AdminShell";
 import { SignaturePad } from "@/components/admin/SignaturePad";
+import { DeleteDevice } from "@/components/admin/DeleteDevice";
+import { jobFlow, type StepKey } from "@/lib/itad/flow";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Row = Record<string, any>;
@@ -18,7 +20,7 @@ const TECHNIQUES: Record<string, string[]> = {
   purge: ["Cryptographic erase", "ATA Secure Erase (Enhanced)", "NVMe Sanitize (block/crypto)", "Degauss"],
   clear: ["Single-pass overwrite", "ATA/NVMe format (user data)", "Factory reset (mobile, encrypted)"],
 };
-const hasPass = (m: Row) => (m.itad_sanitization ?? []).some((s: Row) => s.result === "pass");
+const NO_STORAGE_TYPES = ["Monitor", "UPS"];
 
 const CUSTODY_STATEMENT = (job: Row, n: number, who: string) =>
   `I confirm that ${n} device(s) listed on job ${job.job_number} were released by ${job.business_name || job.contact_name} and received into DigiLabs ITAD custody on ${new Date().toLocaleString("en-US")} (collected by ${who}). The client authorizes DigiLabs ITAD to sanitize or destroy all data and to refurbish, resell, donate or recycle the equipment.`;
@@ -40,12 +42,15 @@ export default function JobDetail() {
   const [signerName, setSignerName] = useState("");
   const [busy, setBusy] = useState(false);
   const [delFor, setDelFor] = useState<string | null>(null);
-  const [delReason, setDelReason] = useState("");
+  const [delLine, setDelLine] = useState<string | null>(null);
+  const [voidCert, setVoidCert] = useState<string | null>(null);
+  const [voidReason, setVoidReason] = useState("");
+  const [tab, setTab] = useState<StepKey | "files" | null>(null);
   const [showVoid, setShowVoid] = useState(false);
   const [drSel, setDrSel] = useState<string[]>([]);
-  const [dr, setDr] = useState({ nist_method: "destroy", technique: TECHNIQUES.destroy[0], tool: "", result: "pass", verification: "Visual confirmation of destroyed media" });
+  const [dr, setDr] = useState({ nist_method: "", technique: "", tool: "", result: "pass", verification: "" });
 
-  const blankAsset = { device_type: "Laptop", make: "", model: "", serial_number: "", client_asset_tag: "", has_storage: true, lock_status: "none", third_party_config: false, grade: "", condition_notes: "", location: "Van", status: "collected", drive_serial: "", drive_type: "ssd", drive_gb: "" };
+  const blankAsset = { device_type: "Laptop", make: "", model: "", serial_number: "", client_asset_tag: "", has_storage: true, lock_status: "none", third_party_config: false, grade: "", condition_notes: "", location: "Van", status: "collected", drive_serial: "", drive_type: "ssd", drive_gb: "", qty: "1" };
   const [na, setNa] = useState<Row>(blankAsset);
 
   const load = useCallback(async () => {
@@ -62,12 +67,17 @@ export default function JobDetail() {
     setJob(j.data); setEdit(j.data ?? {});
     setLines(l.data ?? []); setAssets(a.data ?? []); setMedia(m.data ?? []); setDocs(d.data ?? []);
     setSigs(s.data ?? []); setEvents(e.data ?? []); setCerts(c.data ?? []);
+    if (j.data) {
+      const f = jobFlow(j.data, a.data ?? [], m.data ?? [], c.data ?? []);
+      setDrSel(f.pendingDrives.map((x) => x.id));
+      setTab((t) => t ?? f.next.step);
+    }
   }, [id]);
   useEffect(() => { load(); }, [load]);
 
   const act = async (fn: () => Promise<unknown>, ok: string) => {
     setBusy(true); setMsg(null);
-    try { await fn(); setMsg({ ok: true, t: ok }); await load(); } catch (e) { setMsg({ ok: false, t: errMsg(e) }); }
+    try { const t = await fn(); setMsg({ ok: true, t: typeof t === "string" ? t : ok }); await load(); } catch (e) { setMsg({ ok: false, t: errMsg(e) }); }
     setBusy(false);
   };
   const must = <T,>(r: { data: T; error: any }) => { if (r.error) throw new Error(r.error.message); return r.data; };
@@ -84,16 +94,20 @@ export default function JobDetail() {
   const addAsset = (e: React.FormEvent) => {
     e.preventDefault();
     act(async () => {
-      const a = must(await sb().from("itad_assets").insert({
+      const qty = Math.max(1, Math.min(100, Math.floor(Number(na.qty)) || 1));
+      const one = {
         job_id: id, device_type: na.device_type, make: na.make || null, model: na.model || null,
-        serial_number: na.serial_number.trim() || null, client_asset_tag: na.client_asset_tag || null, has_storage: na.has_storage,
-        lock_status: na.lock_status, third_party_config: na.third_party_config, grade: na.grade || null,
+        serial_number: qty === 1 ? na.serial_number.trim() || null : null, client_asset_tag: qty === 1 ? na.client_asset_tag || null : null, has_storage: na.has_storage,
+        lock_status: na.lock_status, third_party_config: na.third_party_config,
         condition_notes: na.condition_notes || null, location: na.location || null, status: na.status, created_by: admin.name,
-      }).select().single()) as Row;
-      if (na.has_storage && (na.drive_serial || na.drive_type)) {
-        must(await sb().from("itad_storage_media").insert({ job_id: id, asset_id: a.id, media_serial: na.drive_serial || null, media_type: na.drive_type, capacity_gb: na.drive_gb || null }));
+      };
+      const added = must(await sb().from("itad_assets").insert(Array.from({ length: qty }, () => one)).select()) as Row[];
+      if (na.has_storage) {
+        must(await sb().from("itad_storage_media").insert(added.map((a) => ({ job_id: id, asset_id: a.id, media_serial: qty === 1 ? na.drive_serial.trim() || null : null, media_type: na.drive_type, capacity_gb: na.drive_gb || null }))));
       }
-      setNa({ ...blankAsset, device_type: na.device_type, make: na.make, location: na.location, status: na.status });
+      setNa({ ...blankAsset, device_type: na.device_type, has_storage: na.has_storage, make: na.make, location: na.location, status: na.status });
+      const tags = added.map((a) => a.asset_tag).sort();
+      return `Logged. DigiLabs ID: ${tags.length > 1 ? `${tags[0]} to ${tags[tags.length - 1]} (${tags.length} devices)` : tags[0]}. Mark it on the device.`;
     }, "Device logged.");
   };
 
@@ -104,16 +118,16 @@ export default function JobDetail() {
   const saveSignature = (png: Blob) => act(async () => {
     const role = sigFor!;
     const statement = role === "client"
-      ? CUSTODY_STATEMENT(job, assets.filter((a) => a.status !== "void").length, admin.name)
+      ? CUSTODY_STATEMENT(job, liveAssets.length, admin.name)
       : `DigiLabs ITAD representative ${signerName} accepts custody of the devices listed on job ${job.job_number}.`;
     const path = `jobs/${id}/signatures/${Date.now()}-${role}.png`;
     await uploadFile(path, png, "image/png");
     const sig = must(await sb().from("itad_signatures").insert({
       job_id: id, signer_name: signerName, signer_role: role, purpose: "custody_release", statement,
-      statement_sha256: await sha256Hex(statement + "|" + assets.map((a) => a.asset_tag + ":" + (a.serial_number ?? "")).join(",")),
+      statement_sha256: await sha256Hex(statement + "|" + liveAssets.map((a) => a.asset_tag + ":" + (a.serial_number ?? "")).join(",")),
       image_path: path, user_agent: navigator.userAgent, collected_by: admin.name,
     }).select().single()) as Row;
-    must(await sb().from("itad_custody_events").insert({ job_id: id, event_type: "collected", actor: admin.name, counterparty: signerName, signature_id: sig.id, notes: `${role === "client" ? "Client" : "DigiLabs"} signed custody release for ${assets.length} device(s).` }));
+    must(await sb().from("itad_custody_events").insert({ job_id: id, event_type: "collected", actor: admin.name, counterparty: signerName, signature_id: sig.id, notes: `${role === "client" ? "Client" : "DigiLabs"} signed custody release for ${liveAssets.length} device(s).` }));
     setSigFor(null); setSignerName("");
   }, "Signature saved.");
 
@@ -153,16 +167,25 @@ export default function JobDetail() {
     const url = URL.createObjectURL(blob); window.open(url, "_blank");
   }, "Certificate issued and saved to documents.");
 
-  // "Delete" = void. The ledger forbids hard deletes (custody events reference every asset),
-  // so the device and its drives are voided with a reason and drop out of the job and certificate.
-  const deleteDevice = (a: Row) => act(async () => {
-    const reason = delReason.trim();
-    if (!reason) throw new Error("Give a reason for deleting this device (e.g. logged twice, wrong job).");
-    must(await sb().from("itad_assets").update({ status: "void", void_reason: reason }).eq("id", a.id));
-    const mIds = media.filter((m) => m.asset_id === a.id && m.status !== "void").map((m) => m.id);
-    if (mIds.length) must(await sb().from("itad_storage_media").update({ status: "void", void_reason: `Device ${a.asset_tag} deleted: ${reason}` }).in("id", mIds));
-    setDelFor(null); setDelReason("");
-  }, `Device ${a.asset_tag} deleted from this job.`);
+  const deleteLine = (l: Row) => act(async () => {
+    const gone = must(await sb().from("itad_job_lines").delete().eq("id", l.id).select("id")) as Row[];
+    if (!gone.length) throw new Error("That item could not be deleted.");
+    setDelLine(null);
+  }, `${l.device_type} removed from the job.`);
+
+  const addMissingDrives = () => act(async () => {
+    must(await sb().from("itad_storage_media").insert(noDriveLogged.map((a) => ({ job_id: id, asset_id: a.id, media_type: "other" }))));
+  }, "Drive records added.");
+
+  const doVoidCert = (c: Row) => act(async () => {
+    must(await sb().from("itad_certificates").update({ status: "void", void_reason: voidReason.trim() }).eq("id", c.id));
+    must(await sb().from("itad_custody_events").insert({ job_id: id, event_type: "note", actor: admin.name, notes: `Certificate ${c.certificate_number} voided: ${voidReason.trim()}` }));
+    setVoidCert(null); setVoidReason("");
+  }, `${c.certificate_number} voided.`);
+
+  const closeJob = () => act(async () => {
+    must(await sb().from("itad_jobs").update({ status: "closed" }).eq("id", id));
+  }, "Job closed.");
 
   const markNoDrive = (a: Row) => act(async () => {
     must(await sb().from("itad_assets").update({ has_storage: false }).eq("id", a.id));
@@ -170,6 +193,7 @@ export default function JobDetail() {
 
   const recordDestruction = () => act(async () => {
     if (!drSel.length) throw new Error("Select at least one drive.");
+    if (!dr.nist_method) throw new Error("Choose how the data was destroyed.");
     const errs: string[] = [];
     for (const mid of drSel) {
       const { error } = await sb().from("itad_sanitization").insert({
@@ -178,19 +202,25 @@ export default function JobDetail() {
       });
       if (error) errs.push(`${media.find((m) => m.id === mid)?.media_tag}: ${error.message}`);
     }
-    setDrSel([]);
-    if (errs.length) throw new Error(errs.join(" · "));
+    if (errs.length) { await load(); throw new Error(errs.join(" · ")); }
   }, `${drSel.length} drive(s) recorded.`);
 
   const flags: string[] = job.regulatory_flags ?? [];
   const hasBaa = docs.some((d) => d.doc_type === "baa" && !d.voided);
   const declared = lines.reduce((t, l) => t + (l.quantity ?? 0), 0);
   const clientSigned = sigs.some((s) => s.signer_role === "client");
-  const liveAssets = assets.filter((a) => a.status !== "void");
+  const { live: liveAssets, pendingDrives, noDriveLogged, dataDone: certReady, issued } = jobFlow(job, assets, media, certs);
   const voidAssets = assets.filter((a) => a.status === "void");
-  const pendingDrives = media.filter((m) => !["void", "to_partner"].includes(m.status) && !hasPass(m));
-  const noDriveLogged = liveAssets.filter((a) => a.has_storage && !media.some((m) => m.asset_id === a.id && m.status !== "void"));
-  const certReady = liveAssets.length > 0 && pendingDrives.length === 0 && noDriveLogged.length === 0;
+  const activeCert = certs.find((c) => c.status === "issued");
+  const tagsOf = (rows: Row[]) => rows.map((a) => a.asset_tag).sort().join();
+  const certStale = !!activeCert && tagsOf(activeCert.snapshot?.assets ?? []) !== tagsOf(liveAssets);
+  const closed = ["closed", "cancelled", "spam"].includes(job.status);
+  const STEPS: { k: StepKey; label: string; note: string; done: boolean }[] = [
+    { k: "job", label: "Job", note: String(job.status).replace(/_/g, " "), done: job.status !== "new" },
+    { k: "devices", label: "Devices", note: `${liveAssets.length} logged`, done: liveAssets.length > 0 },
+    { k: "data", label: "Data destruction", note: !liveAssets.length ? "no devices yet" : certReady ? "complete" : `${pendingDrives.length + noDriveLogged.length} to do`, done: certReady },
+    { k: "cert", label: "Certificate", note: certStale ? "needs reissue" : issued ? "issued" : "not issued", done: issued && !certStale },
+  ];
   const certDoc = (num: string) => docs.find((d) => d.doc_type === "certificate" && (d.file_name ?? "").startsWith(num));
   const shownAssets = showVoid ? assets : liveAssets;
 
@@ -202,10 +232,18 @@ export default function JobDetail() {
         <StatusPill s={job.status} />
       </div>
       <Msg m={msg} />
-      {flags.length > 0 && <p className="adm-warn">Regulatory flags: <strong>{flags.join(", ")}</strong>{job.baa_required && !hasBaa ? " — BAA required before scheduling. Upload it under Documents." : ""}</p>}
+      <nav className="adm-steps" aria-label="Job steps">
+        {STEPS.map((x, i) => (
+          <button key={x.k} type="button" className={`${tab === x.k ? "on" : ""}${x.done ? " done" : ""}`} aria-current={tab === x.k ? "step" : undefined} onClick={() => setTab(x.k)}>
+            <span className="n" aria-hidden="true">{x.done ? "✓" : i + 1}</span><span><strong>{x.label}</strong><small>{x.note}</small></span>
+          </button>
+        ))}
+        <button type="button" className={tab === "files" ? "on" : ""} onClick={() => setTab("files")}><span><strong>Files &amp; history</strong><small>{docs.length} file(s)</small></span></button>
+      </nav>
+      {flags.length > 0 && <p className="adm-warn">Regulatory flags: <strong>{flags.join(", ")}</strong>{job.baa_required && !hasBaa ? " — BAA required before scheduling. Upload it under Files & history." : ""}</p>}
       {job.equipment_leased && !docs.some((d) => d.doc_type === "lease_release") && <p className="adm-warn">Leased equipment ({job.lessor_name || "lessor not named"}): upload the lessor&apos;s written release before scheduling.</p>}
 
-      <div className="grid grid-2">
+      {tab === "job" && <><div className="grid grid-2">
         <div className="panel">
           <h2 className="mt0">Client</h2>
           <dl className="adm-dl">
@@ -224,10 +262,13 @@ export default function JobDetail() {
           </dl>
           <h3>Declared by client ({declared} items)</h3>
           <table className="adm-table">
-            <thead><tr><th>Type</th><th>Qty</th><th>Model</th><th>Power</th><th>Storage</th><th>Locks</th></tr></thead>
+            <thead><tr><th>Type</th><th>Qty</th><th>Model</th><th>Power</th><th>Storage</th><th>Locks</th><th></th></tr></thead>
             <tbody>{lines.map((l) => (
-              <tr key={l.id}><td>{l.device_type}{l.battery_issue ? " ⚠ battery" : ""}{l.crt ? " · CRT" : ""}</td><td>{l.quantity}</td><td>{l.brand_model || "—"}{l.approx_age ? ` · ${l.approx_age}y` : ""}</td><td>{l.powers_on ?? "—"}</td><td>{l.storage_inside ?? "—"}</td><td>{l.lock_status ?? "—"}</td></tr>
-            ))}{!lines.length && <tr><td colSpan={6} className="form-note">Nothing declared.</td></tr>}</tbody>
+              <tr key={l.id}><td>{l.device_type}{l.battery_issue ? " ⚠ battery" : ""}{l.crt ? " · CRT" : ""}</td><td>{l.quantity}</td><td>{l.brand_model || "—"}{l.approx_age ? ` · ${l.approx_age}y` : ""}</td><td>{l.powers_on ?? "—"}</td><td>{l.storage_inside ?? "—"}</td><td>{l.lock_status ?? "—"}</td>
+                <td>{delLine === l.id
+                  ? <span className="adm-actions"><button className="link-btn danger" disabled={busy} onClick={() => deleteLine(l)}>Confirm delete</button><button className="link-btn" onClick={() => setDelLine(null)}>Keep</button></span>
+                  : <button className="link-btn danger" onClick={() => setDelLine(l.id)}>Delete</button>}</td></tr>
+            ))}{!lines.length && <tr><td colSpan={7} className="form-note">Nothing declared.</td></tr>}</tbody>
           </table>
         </div>
 
@@ -260,45 +301,41 @@ export default function JobDetail() {
         </div>
       </div>
 
-      <div className="panel stack">
-        <div className="adm-row-head"><h2 className="mt0">Pickup — log devices</h2><span className="form-note">{assets.filter((a) => a.status !== "void").length} logged of {declared} declared</span></div>
+      <NextStep label="Next: log devices" onClick={() => setTab("devices")} /></>}
+
+      {tab === "devices" && <><div className="panel stack">
+        <div className="adm-row-head"><h2 className="mt0">Log a device</h2><span className="form-note">{liveAssets.length} logged of {declared} declared</span></div>
         <form className="stack" onSubmit={addAsset}>
           <div className="adm-grid4">
-            <div className="field"><label>Type</label><select value={na.device_type} onChange={(e) => setNa({ ...na, device_type: e.target.value })}>{DEVICE_TYPES.map((t) => <option key={t}>{t}</option>)}</select></div>
-            <div className="field"><label>Make</label><input type="text" value={na.make} onChange={(e) => setNa({ ...na, make: e.target.value })} /></div>
-            <div className="field"><label>Model</label><input type="text" value={na.model} onChange={(e) => setNa({ ...na, model: e.target.value })} /></div>
-            <div className="field"><label>Serial # <span className="req">*</span></label><input type="text" required autoCapitalize="characters" value={na.serial_number} onChange={(e) => setNa({ ...na, serial_number: e.target.value })} /></div>
-            <div className="field"><label>Client asset tag</label><input type="text" value={na.client_asset_tag} onChange={(e) => setNa({ ...na, client_asset_tag: e.target.value })} /></div>
-            <div className="field"><label>Locks</label><select value={na.lock_status} onChange={(e) => setNa({ ...na, lock_status: e.target.value })}><option value="none">None</option><option value="locked">Locked (MDM/Apple/Google)</option><option value="released">Released</option></select></div>
-            <div className="field"><label>Status now</label><select value={na.status} onChange={(e) => setNa({ ...na, status: e.target.value })}><option value="collected">Collected (on site/in van)</option><option value="received">Received at facility</option></select></div>
-            <div className="field"><label>Location</label><input type="text" value={na.location} onChange={(e) => setNa({ ...na, location: e.target.value })} /></div>
+            <div className="field"><label htmlFor="d-type">Type</label><select id="d-type" value={na.device_type} onChange={(e) => setNa({ ...na, device_type: e.target.value, has_storage: !NO_STORAGE_TYPES.includes(e.target.value) })}>{DEVICE_TYPES.map((t) => <option key={t}>{t}</option>)}</select></div>
+            <div className="field"><label htmlFor="d-make">Make</label><input id="d-make" type="text" value={na.make} onChange={(e) => setNa({ ...na, make: e.target.value })} /></div>
+            <div className="field"><label htmlFor="d-model">Model</label><input id="d-model" type="text" value={na.model} onChange={(e) => setNa({ ...na, model: e.target.value })} /></div>
+            <div className="field"><label htmlFor="d-qty">Quantity</label><input id="d-qty" type="number" min={1} max={100} value={na.qty} onChange={(e) => setNa({ ...na, qty: e.target.value })} /></div>
+            {!(Number(na.qty) > 1) && <div className="field"><label htmlFor="d-serial">Serial # (optional)</label><input id="d-serial" type="text" autoCapitalize="characters" value={na.serial_number} onChange={(e) => setNa({ ...na, serial_number: e.target.value })} /></div>}
+            <div className="field"><label htmlFor="d-status">Status now</label><select id="d-status" value={na.status} onChange={(e) => setNa({ ...na, status: e.target.value })}><option value="collected">Collected (on site/in van)</option><option value="received">Received at facility</option></select></div>
+            <div className="field"><label htmlFor="d-lock">Locks</label><select id="d-lock" value={na.lock_status} onChange={(e) => setNa({ ...na, lock_status: e.target.value })}><option value="none">None</option><option value="locked">Locked (MDM/Apple/Google)</option><option value="released">Released</option></select></div>
           </div>
           <div className="adm-grid4">
-            <label className="checkline"><input type="checkbox" checked={na.has_storage} onChange={(e) => setNa({ ...na, has_storage: e.target.checked })} />Has storage</label>
+            <label className="checkline"><input type="checkbox" checked={na.has_storage} onChange={(e) => setNa({ ...na, has_storage: e.target.checked })} />Has a drive or storage inside</label>
             {na.has_storage && <>
-              <div className="field"><label>Drive serial</label><input type="text" value={na.drive_serial} onChange={(e) => setNa({ ...na, drive_serial: e.target.value })} /></div>
-              <div className="field"><label>Drive type</label><select value={na.drive_type} onChange={(e) => setNa({ ...na, drive_type: e.target.value })}>{["ssd", "nvme", "hdd", "emmc", "flash", "other"].map((t) => <option key={t}>{t}</option>)}</select></div>
-              <div className="field"><label>GB</label><input type="number" value={na.drive_gb} onChange={(e) => setNa({ ...na, drive_gb: e.target.value })} /></div>
+              <div className="field"><label htmlFor="d-dtype">Drive type</label><select id="d-dtype" value={na.drive_type} onChange={(e) => setNa({ ...na, drive_type: e.target.value })}>{["ssd", "nvme", "hdd", "emmc", "flash", "other"].map((t) => <option key={t}>{t}</option>)}</select></div>
+              {!(Number(na.qty) > 1) && <div className="field"><label htmlFor="d-dserial">Drive serial (optional)</label><input id="d-dserial" type="text" value={na.drive_serial} onChange={(e) => setNa({ ...na, drive_serial: e.target.value })} /></div>}
+              <div className="field"><label htmlFor="d-gb">GB (optional)</label><input id="d-gb" type="number" value={na.drive_gb} onChange={(e) => setNa({ ...na, drive_gb: e.target.value })} /></div>
             </>}
           </div>
-          <label className="checkline"><input type="checkbox" checked={na.third_party_config} onChange={(e) => setNa({ ...na, third_party_config: e.target.checked })} />Carries another organization&apos;s config (needs asset-release letter before wipe)</label>
-          <div className="field"><label>Condition notes</label><input type="text" value={na.condition_notes} onChange={(e) => setNa({ ...na, condition_notes: e.target.value })} /></div>
-          <button className="btn btn-primary" disabled={busy}>Log device</button>
+          <details className="adm-more"><summary>More details</summary>
+            <div className="stack">
+              <div className="adm-grid4">
+                {!(Number(na.qty) > 1) && <div className="field"><label htmlFor="d-ctag">Client asset tag</label><input id="d-ctag" type="text" value={na.client_asset_tag} onChange={(e) => setNa({ ...na, client_asset_tag: e.target.value })} /></div>}
+                <div className="field"><label htmlFor="d-loc">Location</label><input id="d-loc" type="text" value={na.location} onChange={(e) => setNa({ ...na, location: e.target.value })} /></div>
+                <div className="field"><label htmlFor="d-cond">Condition notes</label><input id="d-cond" type="text" value={na.condition_notes} onChange={(e) => setNa({ ...na, condition_notes: e.target.value })} /></div>
+              </div>
+              <label className="checkline"><input type="checkbox" checked={na.third_party_config} onChange={(e) => setNa({ ...na, third_party_config: e.target.checked })} />Carries another organization&apos;s config (needs asset-release letter before wipe)</label>
+            </div>
+          </details>
+          <p className="form-note mb0">Each device gets its own DigiLabs ID automatically.</p>
+          <button className="btn btn-primary" disabled={busy}>{Number(na.qty) > 1 ? `Log ${na.qty} devices` : "Log device"}</button>
         </form>
-
-        <div className="adm-actions">
-          <button className="btn btn-outline" onClick={() => { setSigFor("client"); setSignerName(job.onsite_contact || job.contact_name); }}>Client signs release</button>
-          <button className="btn btn-outline" onClick={() => { setSigFor("digilabs"); setSignerName(admin.name); }}>DigiLabs signs</button>
-          <button className="btn btn-outline" disabled={busy} onClick={() => markAll("collected", "received", "DigiLabs facility")}>Mark all collected → received</button>
-        </div>
-        {!clientSigned && assets.length > 0 && <p className="form-note mb0">No client signature yet for this pickup.</p>}
-        {sigFor && (
-          <div className="panel">
-            <div className="field"><label>Signer name</label><input type="text" value={signerName} onChange={(e) => setSignerName(e.target.value)} /></div>
-            <p className="form-note">{sigFor === "client" ? CUSTODY_STATEMENT(job, assets.filter((a) => a.status !== "void").length, admin.name) : `DigiLabs ITAD representative accepts custody of the devices listed on job ${job.job_number}.`}</p>
-            <SignaturePad label={`${sigFor === "client" ? "Client" : "DigiLabs"} signature`} onCancel={() => setSigFor(null)} onDone={(b) => signerName.trim() ? saveSignature(b) : setMsg({ ok: false, t: "Enter the signer's name." })} />
-          </div>
-        )}
       </div>
 
       <div className="panel">
@@ -308,33 +345,24 @@ export default function JobDetail() {
             <button className="btn btn-outline" onClick={() => downloadText(`${job.job_number}-devices.csv`, toCsv(assets))}>Export CSV</button>
           </div></div>
         <table className="adm-table">
-          <thead><tr><th>Tag</th><th>Device</th><th>Serial</th><th>Drives</th><th>Locks</th><th>Status</th><th>Location</th><th></th></tr></thead>
+          <thead><tr><th>DigiLabs ID</th><th>Device</th><th>Serial</th><th>Drives</th><th>Locks</th><th>Status</th><th>Location</th><th></th></tr></thead>
           <tbody>{shownAssets.map((a) => {
             const ms = media.filter((m) => m.asset_id === a.id && (a.status === "void" || m.status !== "void"));
             const isVoid = a.status === "void";
             return (
               <Fragment key={a.id}>
                 <tr style={isVoid ? { opacity: 0.55 } : undefined}>
-                  <td><Link href={`/admin/assets/${a.id}`}>{a.asset_tag}</Link></td>
+                  <td className="mono"><Link href={`/admin/assets/${a.id}`}><strong>{a.asset_tag}</strong></Link></td>
                   <td>{a.device_type} {[a.make, a.model].filter(Boolean).join(" ")}</td>
                   <td className="mono">{a.serial_number || "—"}</td>
                   <td>{a.has_storage ? (ms.length ? ms.map((m) => `${m.media_tag} ${m.status}`).join(", ") : "⚠ none logged") : "n/a"}</td>
                   <td>{a.lock_status}{a.third_party_config ? " · 3rd-party cfg" : ""}</td>
                   <td><StatusPill s={a.status} />{isVoid && a.void_reason ? <div className="form-note">{a.void_reason}</div> : null}</td>
                   <td>{a.location || "—"}</td>
-                  <td>{!isVoid && <button className="link-btn" style={{ color: "#b42318" }} disabled={busy} onClick={() => { setDelFor(delFor === a.id ? null : a.id); setDelReason(""); }}>Delete</button>}</td>
+                  <td>{!isVoid && <button className="link-btn danger" disabled={busy} onClick={() => setDelFor(delFor === a.id ? null : a.id)}>Delete</button>}</td>
                 </tr>
                 {delFor === a.id && (
-                  <tr><td colSpan={8}>
-                    <div className="adm-warn stack">
-                      <span>Delete <strong>{a.asset_tag}</strong> ({a.device_type} {a.serial_number || ""}) from this job?{ms.length ? ` Its ${ms.length} drive(s) are removed too.` : ""} It stays in the audit log and chain of custody, but won&apos;t count toward the job or appear on new certificates.{certs.some((c) => c.status === "issued") ? " A certificate that's already issued still lists it, so void that certificate and issue a new one." : ""}</span>
-                      <div className="adm-actions">
-                        <input type="text" placeholder="Reason (required), e.g. logged twice" value={delReason} onChange={(e) => setDelReason(e.target.value)} style={{ flex: 1, minWidth: 220 }} />
-                        <button className="btn btn-primary" style={{ background: "#b42318", borderColor: "#b42318" }} disabled={busy || !delReason.trim()} onClick={() => deleteDevice(a)}>Delete device</button>
-                        <button className="btn btn-outline" onClick={() => setDelFor(null)}>Cancel</button>
-                      </div>
-                    </div>
-                  </td></tr>
+                  <tr><td colSpan={8}><DeleteDevice device={a as any} onCancel={() => setDelFor(null)} onDone={() => { setDelFor(null); setMsg({ ok: true, t: `${a.asset_tag} deleted.` }); load(); }} /></td></tr>
                 )}
               </Fragment>
             );
@@ -342,27 +370,28 @@ export default function JobDetail() {
         </table>
       </div>
 
-      <div className="grid grid-2">
-        <div className="panel stack">
-          <h2 className="mt0">Documents</h2>
-          <DocUpload onUpload={uploadDoc} types={DOC_TYPES} />
-          <table className="adm-table">
-            <thead><tr><th>Type</th><th>File</th><th>Added</th></tr></thead>
-            <tbody>{docs.map((d) => (
-              <tr key={d.id}><td>{d.doc_type.replace(/_/g, " ")}</td><td><button className="link-btn" onClick={() => openDoc(d.storage_path)}>{d.title || d.file_name}</button><div className="form-note mono">sha256 {String(d.sha256 ?? "").slice(0, 12)}…</div></td><td>{fmtDate(d.created_at)}<div className="form-note">{d.uploaded_by}</div></td></tr>
-            ))}{!docs.length && <tr><td colSpan={3} className="form-note">None yet. Upload the signed service agreement{job.baa_required ? " and BAA" : ""}.</td></tr>}</tbody>
-          </table>
-          <h3>Signatures</h3>
-          <ul className="adm-list">{sigs.map((s) => <li key={s.id}>{s.signer_role}: {s.signer_name} · {fmtDateTime(s.signed_at)} · <button className="link-btn" onClick={() => openDoc(s.image_path)}>view</button></li>)}{!sigs.length && <li className="form-note">None yet.</li>}</ul>
+      <div className="panel stack">
+        <h2 className="mt0">Hand-off</h2>
+        <div className="adm-actions">
+          <button className="btn btn-outline" onClick={() => { setSigFor("client"); setSignerName(job.onsite_contact || job.contact_name); }}>Client signs release</button>
+          <button className="btn btn-outline" onClick={() => { setSigFor("digilabs"); setSignerName(admin.name); }}>DigiLabs signs</button>
+          <button className="btn btn-outline" disabled={busy} onClick={() => markAll("collected", "received", "DigiLabs facility")}>Mark all collected → received</button>
         </div>
+        {!clientSigned && assets.length > 0 && <p className="form-note mb0">No client signature yet for this pickup.</p>}
+        {sigFor && (
+          <div className="panel">
+            <div className="field"><label>Signer name</label><input type="text" value={signerName} onChange={(e) => setSignerName(e.target.value)} /></div>
+            <p className="form-note">{sigFor === "client" ? CUSTODY_STATEMENT(job, liveAssets.length, admin.name) : `DigiLabs ITAD representative accepts custody of the devices listed on job ${job.job_number}.`}</p>
+            <SignaturePad label={`${sigFor === "client" ? "Client" : "DigiLabs"} signature`} onCancel={() => setSigFor(null)} onDone={(b) => signerName.trim() ? saveSignature(b) : setMsg({ ok: false, t: "Enter the signer's name." })} />
+          </div>
+        )}
+      </div>
+      <NextStep label="Next: data destruction" disabled={!liveAssets.length} onClick={() => setTab("data")} /></>}
 
-        <div className="panel stack">
-          <h2 className="mt0">Certificate of Destruction</h2>
-          <ul className="adm-list" style={{ listStyle: "none", paddingLeft: 0 }}>
-            <li>{liveAssets.length > 0 ? "✅" : "⬜"} {liveAssets.length} device(s) logged</li>
-            <li>{noDriveLogged.length === 0 ? "✅" : "⬜"} Every device with storage has its drive logged</li>
-            <li>{pendingDrives.length === 0 ? "✅" : "⬜"} Every drive has a passing wipe or destruction record{pendingDrives.length ? ` (${pendingDrives.length} pending)` : ""}</li>
-          </ul>
+      {tab === "data" && <><div className="panel stack">
+          <h2 className="mt0">Data destruction</h2>
+          {!liveAssets.length && <p className="form-note mb0">Log the devices first.</p>}
+          {certReady && <p className="form-status ok mb0">All drives on this job are wiped, destroyed or with a partner.</p>}
 
           {noDriveLogged.length > 0 && (
             <div className="stack">
@@ -370,12 +399,13 @@ export default function JobDetail() {
               <ul className="adm-list">{noDriveLogged.map((a) => (
                 <li key={a.id}><Link href={`/admin/assets/${a.id}`}>{a.asset_tag}</Link> {a.device_type} {a.serial_number || ""} · <Link href={`/admin/assets/${a.id}`}>add drive</Link> · <button className="link-btn" disabled={busy} onClick={() => markNoDrive(a)}>no storage inside</button></li>
               ))}</ul>
+              <button className="btn btn-outline" disabled={busy} onClick={addMissingDrives}>Add a drive record to all {noDriveLogged.length}</button>
             </div>
           )}
 
           {pendingDrives.length > 0 && (
             <div className="stack">
-              <h3 className="mb0">Record destruction for pending drives</h3>
+              <h3 className="mb0">Drives still to wipe or destroy</h3>
               <table className="adm-table">
                 <thead><tr><th><input type="checkbox" checked={drSel.length === pendingDrives.length} onChange={(e) => setDrSel(e.target.checked ? pendingDrives.map((m) => m.id) : [])} /></th><th>Drive</th><th>In device</th><th>Serial</th><th>Status</th></tr></thead>
                 <tbody>{pendingDrives.map((m) => (
@@ -389,39 +419,66 @@ export default function JobDetail() {
                 ))}</tbody>
               </table>
               <div className="row2">
-                <div className="field"><label>NIST method</label>
-                  <select value={dr.nist_method} onChange={(e) => setDr({ ...dr, nist_method: e.target.value, technique: TECHNIQUES[e.target.value][0] })}><option value="destroy">Destroy</option><option value="purge">Purge</option><option value="clear">Clear</option></select></div>
+                <div className="field"><label>How was the data destroyed?</label>
+                  <select value={dr.nist_method} onChange={(e) => setDr({ ...dr, nist_method: e.target.value, technique: TECHNIQUES[e.target.value]?.[0] ?? "" })}><option value="">Choose…</option><option value="destroy">Destroy</option><option value="purge">Purge</option><option value="clear">Clear</option></select></div>
                 <div className="field"><label>Technique</label>
-                  <select value={dr.technique} onChange={(e) => setDr({ ...dr, technique: e.target.value })}>{TECHNIQUES[dr.nist_method].map((t) => <option key={t}>{t}</option>)}</select></div>
+                  <select value={dr.technique} onChange={(e) => setDr({ ...dr, technique: e.target.value })}>{(TECHNIQUES[dr.nist_method] ?? []).map((t) => <option key={t}>{t}</option>)}</select></div>
               </div>
               <div className="row2">
                 <div className="field"><label>Tool / equipment</label><input type="text" placeholder="e.g. drive shredder, Blancco" value={dr.tool} onChange={(e) => setDr({ ...dr, tool: e.target.value })} /></div>
                 <div className="field"><label>Result</label>
                   <select value={dr.result} onChange={(e) => setDr({ ...dr, result: e.target.value })}><option value="pass">Pass</option><option value="fail">Fail</option></select></div>
               </div>
-              <div className="field"><label>Verification</label><input type="text" value={dr.verification} onChange={(e) => setDr({ ...dr, verification: e.target.value })} /></div>
-              <button className="btn btn-outline" disabled={busy || !drSel.length} onClick={recordDestruction}>Record for {drSel.length} selected drive(s)</button>
-              <p className="form-note mb0">Records are permanent and are logged under your name. To attach a wipe report file, use the <Link href="/admin/sanitize">Wipe queue</Link>.</p>
+              <div className="field"><label>Verification</label><input type="text" placeholder="e.g. checked shredded drives, tool report" value={dr.verification} onChange={(e) => setDr({ ...dr, verification: e.target.value })} /></div>
+              <button className="btn btn-primary" disabled={busy || !drSel.length || !dr.nist_method} onClick={recordDestruction}>Record for {drSel.length} drive(s)</button>
+              <p className="form-note mb0">All pending drives are selected; untick any that aren’t done yet. Records are permanent and logged under your name. To attach a wipe report file, use the <Link href="/admin/sanitize">Wipe queue</Link>.</p>
             </div>
           )}
+      </div>
+      <NextStep label="Next: certificate" disabled={!certReady} onClick={() => setTab("cert")} /></>}
 
-          <button className="btn btn-primary" disabled={busy || !certReady} onClick={issueCert}>Issue Certificate of Destruction (PDF)</button>
-          {!certReady && <p className="form-note mt0">Finish the checklist above to issue.</p>}
+      {tab === "cert" && <div className="panel stack">
+          <h2 className="mt0">Certificate of Destruction</h2>
+          <p className="form-note mb0">One certificate covers all {liveAssets.length} device(s) on this job, listed by DigiLabs ID.</p>
+          {!certReady && <p className="adm-warn">{liveAssets.length ? <>{pendingDrives.length + noDriveLogged.length} device or drive record(s) still need work. <button className="link-btn" onClick={() => setTab("data")}>Finish data destruction</button></> : <>No devices logged yet. <button className="link-btn" onClick={() => setTab("devices")}>Log devices</button></>}</p>}
+          {certStale && <p className="adm-warn">The devices changed after {activeCert?.certificate_number} was issued. Void it below, then issue a new one.</p>}
+          {!issued && <button className="btn btn-primary" disabled={busy || !certReady} onClick={issueCert}>Issue certificate for {liveAssets.length} device(s)</button>}
+          {issued && !certStale && !closed && <button className="btn btn-primary" disabled={busy} onClick={closeJob}>Close job</button>}
           <ul className="adm-list">{certs.map((c) => {
             const d = certDoc(c.certificate_number);
-            return <li key={c.id}>{c.certificate_number} · {c.status} · {fmtDateTime(c.issued_at)} · {c.issued_by}{d ? <> · <button className="link-btn" onClick={() => openDoc(d.storage_path)}>download PDF</button></> : null}</li>;
+            return <li key={c.id}>{c.certificate_number} · {c.status} · {fmtDateTime(c.issued_at)} · {c.issued_by}{d ? <> · <button className="link-btn" onClick={() => openDoc(d.storage_path)}>download PDF</button></> : null}
+              {c.status === "issued" && <> · <button className="link-btn danger" onClick={() => { setVoidCert(voidCert === c.id ? null : c.id); setVoidReason(""); }}>void</button></>}
+              {voidCert === c.id && <div className="adm-actions"><input type="text" aria-label="Reason for voiding" placeholder="Reason for voiding" value={voidReason} onChange={(e) => setVoidReason(e.target.value)} style={{ flex: 1, minWidth: 180 }} /><button className="btn btn-danger" disabled={busy || !voidReason.trim()} onClick={() => doVoidCert(c)}>Void certificate</button></div>}
+            </li>;
           })}{!certs.length && <li className="form-note">None issued.</li>}</ul>
+      </div>}
+
+      {tab === "files" && <>
+        <div className="panel stack">
+          <h2 className="mt0">Documents</h2>
+          <DocUpload onUpload={uploadDoc} types={DOC_TYPES} />
+          <table className="adm-table">
+            <thead><tr><th>Type</th><th>File</th><th>Added</th></tr></thead>
+            <tbody>{docs.map((d) => (
+              <tr key={d.id}><td>{d.doc_type.replace(/_/g, " ")}</td><td><button className="link-btn" onClick={() => openDoc(d.storage_path)}>{d.title || d.file_name}</button><div className="form-note mono">sha256 {String(d.sha256 ?? "").slice(0, 12)}…</div></td><td>{fmtDate(d.created_at)}<div className="form-note">{d.uploaded_by}</div></td></tr>
+            ))}{!docs.length && <tr><td colSpan={3} className="form-note">None yet. Upload the signed service agreement{job.baa_required ? " and BAA" : ""}.</td></tr>}</tbody>
+          </table>
+          <h3>Signatures</h3>
+          <ul className="adm-list">{sigs.map((s) => <li key={s.id}>{s.signer_role}: {s.signer_name} · {fmtDateTime(s.signed_at)} · <button className="link-btn" onClick={() => openDoc(s.image_path)}>view</button></li>)}{!sigs.length && <li className="form-note">None yet.</li>}</ul>
         </div>
-      </div>
 
       <div className="panel">
         <h2 className="mt0">Chain of custody</h2>
         <ul className="adm-timeline">{events.map((e) => (
           <li key={e.id}><span className="mono">{fmtDateTime(e.occurred_at)}</span> <strong>{e.event_type.replace(/_/g, " ")}</strong> · {e.actor || "—"}{e.counterparty ? ` ↔ ${e.counterparty}` : ""}{e.location ? ` @ ${e.location}` : ""}<div className="form-note">{e.notes}</div></li>
         ))}</ul>
-      </div>
+      </div></>}
     </div>
   );
+}
+
+function NextStep({ label, onClick, disabled }: { label: string; onClick: () => void; disabled?: boolean }) {
+  return <div className="adm-next"><button type="button" className="btn btn-primary" disabled={disabled} onClick={onClick}>{label} →</button></div>;
 }
 
 function DocUpload({ onUpload, types }: { onUpload: (f: File, t: string) => void; types: string[] }) {

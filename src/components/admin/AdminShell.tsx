@@ -2,17 +2,16 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { createContext, useContext, useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { sb, errMsg } from "@/lib/itad/db";
 
 type Admin = { userId: string; email: string; name: string };
 const Ctx = createContext<Admin | null>(null);
 export const useAdmin = () => useContext(Ctx)!;
 
-const NAV = [
-  ["/admin", "Dashboard"], ["/admin/jobs", "Jobs"], ["/admin/assets", "Devices"], ["/admin/sanitize", "Wipe queue"],
-  ["/admin/transfers", "Transfers"], ["/admin/sales", "Sales & payouts"], ["/admin/partners", "Partners"], ["/admin/audit", "Audit log"],
-];
+// Daily work up front; everything else under More.
+const NAV = [["/admin", "Home"], ["/admin/jobs", "Jobs"], ["/admin/assets", "Devices"], ["/admin/sanitize", "Wipe queue"]];
+const MORE = [["/admin/transfers", "Transfers"], ["/admin/sales", "Sales & payouts"], ["/admin/partners", "Partners"], ["/admin/audit", "Audit log"]];
 
 export function AdminShell({ children }: { children: React.ReactNode }) {
   const [state, setState] = useState<"loading" | "out" | "denied" | "in">("loading");
@@ -21,6 +20,17 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
   const [pw, setPw] = useState("");
   const [err, setErr] = useState("");
   const path = usePathname();
+  const more = useRef<HTMLDetailsElement>(null);
+  const isOn = (href: string) => (href === "/admin" ? path === href : path.startsWith(href));
+  useEffect(() => {
+    const close = (e: Event) => {
+      const d = more.current;
+      if (d?.open && (e instanceof KeyboardEvent ? e.key === "Escape" : !d.contains(e.target as Node))) d.open = false;
+    };
+    document.addEventListener("click", close); document.addEventListener("keydown", close);
+    return () => { document.removeEventListener("click", close); document.removeEventListener("keydown", close); };
+  }, []);
+  useEffect(() => { if (more.current) more.current.open = false; }, [path]);
 
   async function check() {
     const { data } = await sb().auth.getUser();
@@ -63,12 +73,19 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
       <div className="adm">
         <div className="adm-bar">
           <div className="wrap adm-bar-in">
-            <nav className="adm-nav">
-              {NAV.map(([href, label]) => (
-                <Link key={href} href={href} className={(href === "/admin" ? path === href : path.startsWith(href)) ? "on" : ""}>{label}</Link>
-              ))}
+            <nav className="adm-nav" aria-label="Admin">
+              {NAV.map(([href, label]) => <Link key={href} href={href} className={isOn(href) ? "on" : ""} aria-current={isOn(href) ? "page" : undefined}>{label}</Link>)}
+              <details className="adm-menu" ref={more}>
+                <summary className={MORE.some(([h]) => isOn(h)) ? "on" : ""}>{MORE.find(([h]) => isOn(h))?.[1] ?? "More"} ▾</summary>
+                <div>
+                  {MORE.map(([href, label]) => <Link key={href} href={href} className={isOn(href) ? "on" : ""}>{label}</Link>)}
+                  <hr />
+                  <Link href="/">View public site</Link>
+                  <button type="button" onClick={logout}>Sign out ({admin?.name})</button>
+                </div>
+              </details>
             </nav>
-            <span className="form-note">{admin?.name} · <button className="link-btn" onClick={logout}>Sign out</button></span>
+            {path !== "/admin/jobs" && <Link href="/admin/jobs?new=1" className="btn btn-primary adm-new">+ New job</Link>}
           </div>
         </div>
         <div className="wrap">{children}</div>

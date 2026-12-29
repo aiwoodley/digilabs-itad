@@ -4,23 +4,24 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { sb, fmtDate, toCsv, downloadText, errMsg } from "@/lib/itad/db";
+import { FLOW_SELECT, flowOf } from "@/lib/itad/flow";
 import { StatusPill, Msg } from "@/components/admin/AdminShell";
 
 type Job = Record<string, unknown> & { id: string; job_number: string; status: string; client_type: string; business_name: string | null; contact_name: string; created_at: string; city: string | null; source: string; regulatory_flags: string[] };
-const STATUSES = ["all", "new", "quoted", "scheduled", "picked_up", "received", "processing", "closed", "cancelled", "spam"];
+const STATUSES = ["open", "all", "new", "quoted", "scheduled", "picked_up", "received", "processing", "closed", "cancelled", "spam"];
 
 export default function JobsPage() {
   const router = useRouter();
   const [jobs, setJobs] = useState<Job[]>([]);
-  const [filter, setFilter] = useState("all");
+  const [filter, setFilter] = useState("open");
   const [q, setQ] = useState("");
   const [showNew, setShowNew] = useState(false);
   const [nf, setNf] = useState({ client_type: "business", business_name: "", contact_name: "", phone: "", email: "", address: "", city: "", zip: "", industry: "", service_type: "pickup", internal_notes: "" });
   const [msg, setMsg] = useState<{ ok: boolean; t: string } | null>(null);
 
   async function load() {
-    const { data } = await sb().from("itad_jobs").select("*").order("created_at", { ascending: false });
-    setJobs((data as Job[]) ?? []);
+    const { data } = await sb().from("itad_jobs").select("*, " + FLOW_SELECT).order("created_at", { ascending: false });
+    setJobs((data as unknown as Job[]) ?? []);
   }
   useEffect(() => {
     load();
@@ -43,7 +44,7 @@ export default function JobsPage() {
     router.push(`/admin/jobs/${data.id}`);
   }
 
-  const shown = jobs.filter((j) => (filter === "all" ? j.status !== "spam" : j.status === filter) &&
+  const shown = jobs.filter((j) => (filter === "open" ? !["closed", "cancelled", "spam"].includes(j.status) : filter === "all" ? j.status !== "spam" : j.status === filter) &&
     (!q || JSON.stringify([j.job_number, j.business_name, j.contact_name, j.city, j.email, j.phone]).toLowerCase().includes(q.toLowerCase())));
 
   return (
@@ -51,7 +52,7 @@ export default function JobsPage() {
       <div className="adm-row-head">
         <h1 className="adm-h1">Jobs</h1>
         <div className="adm-actions">
-          <button className="btn btn-outline" onClick={() => downloadText(`itad-jobs-${new Date().toISOString().slice(0, 10)}.csv`, toCsv(shown))}>Export CSV</button>
+          <button className="btn btn-outline" onClick={() => downloadText(`itad-jobs-${new Date().toISOString().slice(0, 10)}.csv`, toCsv(shown.map((j) => Object.fromEntries(Object.entries(j).filter(([k]) => !k.startsWith("itad_"))))))}>Export CSV</button>
           <button className="btn btn-primary" onClick={() => setShowNew((s) => !s)}>+ New job</button>
         </div>
       </div>
@@ -95,7 +96,7 @@ export default function JobsPage() {
       </div>
 
       <table className="adm-table">
-        <thead><tr><th>Job</th><th>Client</th><th>City</th><th>Status</th><th>Flags</th><th>Source</th><th>Created</th></tr></thead>
+        <thead><tr><th>Job</th><th>Client</th><th>City</th><th>Status</th><th>Devices</th><th>Flags</th><th>Created</th><th>Next step</th></tr></thead>
         <tbody>
           {shown.map((j) => (
             <tr key={j.id}>
@@ -103,12 +104,13 @@ export default function JobsPage() {
               <td>{j.business_name || j.contact_name}<div className="form-note">{j.client_type}</div></td>
               <td>{j.city || "—"}</td>
               <td><StatusPill s={j.status} /></td>
+              <td>{flowOf(j).live.length}</td>
               <td>{j.regulatory_flags?.join(", ") || "—"}</td>
-              <td>{j.source}</td>
               <td>{fmtDate(j.created_at)}</td>
+              <td><Link className="adm-go" href={`/admin/jobs/${j.id}`}>{flowOf(j).next.label} →</Link></td>
             </tr>
           ))}
-          {!shown.length && <tr><td colSpan={7} className="form-note">No jobs match.</td></tr>}
+          {!shown.length && <tr><td colSpan={8} className="form-note">No jobs match.</td></tr>}
         </tbody>
       </table>
     </div>
