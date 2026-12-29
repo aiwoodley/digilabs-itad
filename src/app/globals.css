@@ -581,6 +581,10 @@ body:has(.adm){ padding-bottom:0; }
 .adm-table th{ text-align:left; font-family:'IBM Plex Mono'; font-size:0.7rem; text-transform:uppercase; letter-spacing:.05em; color: var(--ink-tertiary); padding:8px; border-bottom:1px solid var(--border-strong); white-space:nowrap; }
 .adm-table td{ padding:8px; border-bottom:1px solid var(--border-subtle); vertical-align:top; }
 @media (min-width: 800px){ .adm-table{ display:table; } }
+.adm-serials input{ width:100%; min-width:170px; padding:8px 10px; font-size:0.9rem; }
+.adm-serials input + input{ margin-top:6px; }
+.adm-serials input[aria-invalid]{ border-color:#c98a12; background:#fff6e0; }
+.adm-savebar{ position:sticky; bottom:0; padding:10px 0; background: var(--surface-base); border-top:1px solid var(--border-subtle); }
 .adm-menu{ position:relative; }
 .adm-menu summary{ list-style:none; cursor:pointer; padding:6px 10px; border-radius:6px; font-size:0.88rem; font-weight:600; color: var(--ink-secondary); white-space:nowrap; }
 .adm-menu summary::-webkit-details-marker{ display:none; }

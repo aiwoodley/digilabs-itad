@@ -8,6 +8,8 @@ import { buildCertificatePdf, type CertSnapshot } from "@/lib/itad/certificate";
 import { useAdmin, Msg, StatusPill } from "@/components/admin/AdminShell";
 import { SignaturePad } from "@/components/admin/SignaturePad";
 import { DeleteDevice } from "@/components/admin/DeleteDevice";
+import { SerialEditor, type SerialChange, type SerialDraft } from "@/components/admin/SerialEditor";
+import { parseSerials, repeated } from "@/lib/itad/serials";
 import { jobFlow, type StepKey } from "@/lib/itad/flow";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -50,15 +52,16 @@ export default function JobDetail() {
   const [drSel, setDrSel] = useState<string[]>([]);
   const [dr, setDr] = useState({ nist_method: "", technique: "", tool: "", result: "pass", verification: "" });
 
-  const blankAsset = { device_type: "Laptop", make: "", model: "", serial_number: "", client_asset_tag: "", has_storage: true, lock_status: "none", third_party_config: false, grade: "", condition_notes: "", location: "Van", status: "collected", drive_serial: "", drive_type: "ssd", drive_gb: "", qty: "1" };
+  const blankAsset = { device_type: "Laptop", make: "", model: "", serial_number: "", client_asset_tag: "", has_storage: true, lock_status: "none", third_party_config: false, grade: "", condition_notes: "", location: "Van", status: "collected", drive_serial: "", drive_type: "ssd", drive_gb: "", qty: "1", serials: "" };
   const [na, setNa] = useState<Row>(blankAsset);
+  const [serialDraft, setSerialDraft] = useState<SerialDraft | null>(null); // null = editor closed
 
   const load = useCallback(async () => {
     const [j, l, a, m, d, s, e, c] = await Promise.all([
       sb().from("itad_jobs").select("*").eq("id", id).single(),
       sb().from("itad_job_lines").select("*").eq("job_id", id).order("line_number"),
-      sb().from("itad_assets").select("*").eq("job_id", id).order("created_at"),
-      sb().from("itad_storage_media").select("*, itad_sanitization(*)").eq("job_id", id).order("created_at"),
+      sb().from("itad_assets").select("*").eq("job_id", id).order("created_at").order("asset_tag"),
+      sb().from("itad_storage_media").select("*, itad_sanitization(*)").eq("job_id", id).order("created_at").order("media_tag"),
       sb().from("itad_documents").select("*").eq("job_id", id).order("created_at", { ascending: false }),
       sb().from("itad_signatures").select("*").eq("job_id", id).order("signed_at"),
       sb().from("itad_custody_events").select("*").eq("job_id", id).order("occurred_at", { ascending: false }),
@@ -95,21 +98,37 @@ export default function JobDetail() {
     e.preventDefault();
     act(async () => {
       const qty = Math.max(1, Math.min(100, Math.floor(Number(na.qty)) || 1));
+      const serials = qty > 1 ? parseSerials(na.serials) : [];
+      if (serials.length > qty) throw new Error(`You entered ${serials.length} serial numbers for ${qty} devices. Change the quantity or remove the extras.`);
       const one = {
         job_id: id, device_type: na.device_type, make: na.make || null, model: na.model || null,
         serial_number: qty === 1 ? na.serial_number.trim() || null : null, client_asset_tag: qty === 1 ? na.client_asset_tag || null : null, has_storage: na.has_storage,
         lock_status: na.lock_status, third_party_config: na.third_party_config,
         condition_notes: na.condition_notes || null, location: na.location || null, status: na.status, created_by: admin.name,
       };
-      const added = must(await sb().from("itad_assets").insert(Array.from({ length: qty }, () => one)).select()) as Row[];
+      const added = must(await sb().from("itad_assets").insert(Array.from({ length: qty }, (_, i) => (qty === 1 ? one : { ...one, serial_number: serials[i] ?? null }))).select()) as Row[];
       if (na.has_storage) {
         must(await sb().from("itad_storage_media").insert(added.map((a) => ({ job_id: id, asset_id: a.id, media_serial: qty === 1 ? na.drive_serial.trim() || null : null, media_type: na.drive_type, capacity_gb: na.drive_gb || null }))));
       }
       setNa({ ...blankAsset, device_type: na.device_type, has_storage: na.has_storage, make: na.make, location: na.location, status: na.status });
       const tags = added.map((a) => a.asset_tag).sort();
-      return `Logged. DigiLabs ID: ${tags.length > 1 ? `${tags[0]} to ${tags[tags.length - 1]} (${tags.length} devices)` : tags[0]}. Mark it on the device.`;
+      return `Logged. DigiLabs ID: ${tags.length > 1 ? `${tags[0]} to ${tags[tags.length - 1]} (${tags.length} devices)` : tags[0]}. ${serials.length ? `${serials.length} of ${qty} serials saved. Match each ID to its serial in the list below.` : "Mark it on the device."}`;
     }, "Device logged.");
   };
+
+  const saveSerials = (changes: SerialChange[]) => act(async () => {
+    const errs: string[] = [];
+    for (let i = 0; i < changes.length; i += 10) {
+      await Promise.all(changes.slice(i, i + 10).map(async (c) => {
+        const patch = c.table === "itad_assets" ? { serial_number: c.value } : { media_serial: c.value };
+        const { data, error } = await sb().from(c.table).update(patch).eq("id", c.id).select("id");
+        if (error || !data?.length) errs.push(`${c.tag}: ${error?.message ?? "not saved"}`);
+      }));
+    }
+    // Saved rows reload as saved; the failed ones stay in the editor as unsaved changes.
+    if (errs.length) { await load(); throw new Error(`${changes.length - errs.length} saved, ${errs.length} not saved. ${errs.join(" · ")}`); }
+    setSerialDraft(null);
+  }, `${changes.length} serial number${changes.length === 1 ? "" : "s"} saved.`);
 
   const uploadDoc = (file: File, docType: string) =>
     act(async () => { await addDocument({ file, fileName: file.name, docType, jobId: id, uploadedBy: admin.name }); }, "Document uploaded.");
@@ -212,8 +231,12 @@ export default function JobDetail() {
   const { live: liveAssets, pendingDrives, noDriveLogged, dataDone: certReady, issued } = jobFlow(job, assets, media, certs);
   const voidAssets = assets.filter((a) => a.status === "void");
   const activeCert = certs.find((c) => c.status === "issued");
-  const tagsOf = (rows: Row[]) => rows.map((a) => a.asset_tag).sort().join();
-  const certStale = !!activeCert && tagsOf(activeCert.snapshot?.assets ?? []) !== tagsOf(liveAssets);
+  const listed = (rows: Row[], tag: string, serial: string) => rows.map((r) => `${r[tag]}:${r[serial] ?? ""}`).sort().join();
+  const certStale = !!activeCert && (
+    listed(activeCert.snapshot?.assets ?? [], "asset_tag", "serial_number") !== listed(liveAssets, "asset_tag", "serial_number") ||
+    listed(activeCert.snapshot?.media ?? [], "media_tag", "media_serial") !== listed(media.filter((m) => m.status !== "void"), "media_tag", "media_serial"));
+  const manySerials = Number(na.qty) > 1 ? parseSerials(na.serials) : [];
+  const manyDups = repeated([...new Set(liveAssets.map((a) => (a.serial_number ?? "").toUpperCase())), ...manySerials]);
   const closed = ["closed", "cancelled", "spam"].includes(job.status);
   const STEPS: { k: StepKey; label: string; note: string; done: boolean }[] = [
     { k: "job", label: "Job", note: String(job.status).replace(/_/g, " "), done: job.status !== "new" },
@@ -323,6 +346,14 @@ export default function JobDetail() {
               <div className="field"><label htmlFor="d-gb">GB (optional)</label><input id="d-gb" type="number" value={na.drive_gb} onChange={(e) => setNa({ ...na, drive_gb: e.target.value })} /></div>
             </>}
           </div>
+          {Number(na.qty) > 1 && <div className="field">
+            <label htmlFor="d-serials">Serial numbers (optional)</label>
+            <textarea id="d-serials" className="mono" rows={6} autoCapitalize="characters" autoCorrect="off" spellCheck={false} placeholder="Scan or paste one per line" value={na.serials} onChange={(e) => setNa({ ...na, serials: e.target.value })} />
+            <p className="form-note mb0" role="status">{manySerials.length} of {na.qty} entered. {manySerials.length > Number(na.qty)
+              ? <button type="button" className="link-btn" onClick={() => setNa({ ...na, qty: String(Math.min(100, manySerials.length)) })}>Set quantity to {Math.min(100, manySerials.length)}</button>
+              : "You can add the rest, and drive serials, after logging."}</p>
+            {manyDups.length > 0 && <p className="adm-warn">Entered more than once, or already on this job: <strong>{manyDups.join(", ")}</strong>. Check for a double scan.</p>}
+          </div>}
           <details className="adm-more"><summary>More details</summary>
             <div className="stack">
               <div className="adm-grid4">
@@ -342,8 +373,10 @@ export default function JobDetail() {
         <div className="adm-row-head"><h2 className="mt0">Devices ({liveAssets.length})</h2>
           <div className="adm-actions">
             {voidAssets.length > 0 && <button className="link-btn" onClick={() => setShowVoid(!showVoid)}>{showVoid ? "Hide" : "Show"} deleted ({voidAssets.length})</button>}
+            {liveAssets.length > 0 && !serialDraft && <button className="btn btn-outline" onClick={() => setSerialDraft({})}>Edit serial numbers</button>}
             <button className="btn btn-outline" onClick={() => downloadText(`${job.job_number}-devices.csv`, toCsv(assets))}>Export CSV</button>
           </div></div>
+        {serialDraft ? <SerialEditor assets={liveAssets} media={media} draft={serialDraft} setDraft={setSerialDraft} busy={busy} onSave={saveSerials} onCancel={() => setSerialDraft(null)} /> :
         <table className="adm-table">
           <thead><tr><th>DigiLabs ID</th><th>Device</th><th>Serial</th><th>Drives</th><th>Locks</th><th>Status</th><th>Location</th><th></th></tr></thead>
           <tbody>{shownAssets.map((a) => {
@@ -367,7 +400,7 @@ export default function JobDetail() {
               </Fragment>
             );
           })}{!shownAssets.length && <tr><td colSpan={8} className="form-note">No devices logged yet.</td></tr>}</tbody>
-        </table>
+        </table>}
       </div>
 
       <div className="panel stack">
@@ -441,7 +474,7 @@ export default function JobDetail() {
           <h2 className="mt0">Certificate of Destruction</h2>
           <p className="form-note mb0">One certificate covers all {liveAssets.length} device(s) on this job, listed by DigiLabs ID.</p>
           {!certReady && <p className="adm-warn">{liveAssets.length ? <>{pendingDrives.length + noDriveLogged.length} device or drive record(s) still need work. <button className="link-btn" onClick={() => setTab("data")}>Finish data destruction</button></> : <>No devices logged yet. <button className="link-btn" onClick={() => setTab("devices")}>Log devices</button></>}</p>}
-          {certStale && <p className="adm-warn">The devices changed after {activeCert?.certificate_number} was issued. Void it below, then issue a new one.</p>}
+          {certStale && <p className="adm-warn">Devices, drives or serial numbers changed after {activeCert?.certificate_number} was issued. Void it below, then issue a new one.</p>}
           {!issued && <button className="btn btn-primary" disabled={busy || !certReady} onClick={issueCert}>Issue certificate for {liveAssets.length} device(s)</button>}
           {issued && !certStale && !closed && <button className="btn btn-primary" disabled={busy} onClick={closeJob}>Close job</button>}
           <ul className="adm-list">{certs.map((c) => {
