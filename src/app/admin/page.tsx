@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { sb, fmtDate } from "@/lib/itad/db";
+import { FLOW_SELECT, flowOf } from "@/lib/itad/flow";
 import { StatusPill } from "@/components/admin/AdminShell";
 
 type Job = { id: string; job_number: string; status: string; client_type: string; business_name: string | null; contact_name: string; created_at: string; preferred_date: string | null; regulatory_flags: string[]; source: string };
@@ -17,13 +18,13 @@ export default function Dashboard() {
   useEffect(() => {
     (async () => {
       const [j, a, m, p, s] = await Promise.all([
-        sb().from("itad_jobs").select("id,job_number,status,client_type,business_name,contact_name,created_at,preferred_date,regulatory_flags,source").not("status", "in", "(closed,cancelled,spam)").order("created_at", { ascending: false }),
+        sb().from("itad_jobs").select("id,job_number,status,client_type,business_name,contact_name,created_at,preferred_date,regulatory_flags,source," + FLOW_SELECT).not("status", "in", "(closed,cancelled,spam)").order("created_at", { ascending: false }),
         sb().from("itad_assets").select("status"),
         sb().from("itad_storage_media").select("id", { count: "exact", head: true }).eq("status", "pending"),
         sb().from("itad_partners").select("name,r2_cert_expiry").eq("active", true),
         sb().from("itad_sales").select("payout_amount").eq("payout_status", "owed"),
       ]);
-      setJobs((j.data as Job[]) ?? []);
+      setJobs((j.data as unknown as Job[]) ?? []);
       const c: Record<string, number> = {};
       (a.data ?? []).forEach((r: { status: string }) => (c[r.status] = (c[r.status] ?? 0) + 1));
       setCounts(c);
@@ -38,7 +39,7 @@ export default function Dashboard() {
 
   return (
     <div className="stack">
-      <h1 className="adm-h1">Dashboard</h1>
+      <h1 className="adm-h1">Home</h1>
       <div className="adm-stats">
         <div className="panel"><div className="num">{jobs.filter((j) => j.status === "new").length}</div><div className="lbl">New requests</div></div>
         <div className="panel"><div className="num">{jobs.length}</div><div className="lbl">Open jobs</div></div>
@@ -52,18 +53,19 @@ export default function Dashboard() {
       ))}
 
       <div className="panel">
-        <div className="adm-row-head"><h2 className="mt0">Open jobs</h2><Link href="/admin/jobs?new=1" className="btn btn-primary">+ New job</Link></div>
+        <div className="adm-row-head"><h2 className="mt0">Open jobs</h2></div>
         <table className="adm-table">
-          <thead><tr><th>Job</th><th>Client</th><th>Status</th><th>Flags</th><th>Requested</th><th>Created</th></tr></thead>
+          <thead><tr><th>Job</th><th>Client</th><th>Status</th><th>Devices</th><th>Flags</th><th>Created</th><th>Next step</th></tr></thead>
           <tbody>
             {jobs.map((j) => (
               <tr key={j.id}>
                 <td><Link href={`/admin/jobs/${j.id}`}>{j.job_number}</Link></td>
                 <td>{j.business_name || j.contact_name}<div className="form-note">{j.client_type} · {j.source}</div></td>
                 <td><StatusPill s={j.status} /></td>
+                <td>{flowOf(j).live.length}</td>
                 <td>{j.regulatory_flags?.join(", ") || "—"}</td>
-                <td>{fmtDate(j.preferred_date)}</td>
                 <td>{fmtDate(j.created_at)}</td>
+                <td><Link className="adm-go" href={`/admin/jobs/${j.id}`}>{flowOf(j).next.label} →</Link></td>
               </tr>
             ))}
             {!jobs.length && <tr><td colSpan={6} className="form-note">No open jobs.</td></tr>}
