@@ -5,6 +5,8 @@ import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { sb, fmtDateTime, money, addDocument, signedUrl, errMsg } from "@/lib/itad/db";
 import { DeleteDevice } from "@/components/admin/DeleteDevice";
+import { Pick, TypePick } from "@/components/admin/Pick";
+import { EMPTY_CATALOG, loadCatalog, locationOptions, makeOptions, modelOptions, tidy, type Catalog } from "@/lib/itad/catalog";
 import { voidDevice } from "@/lib/itad/flow";
 import { useAdmin, Msg, StatusPill } from "@/components/admin/AdminShell";
 
@@ -21,6 +23,7 @@ export default function AssetDetail() {
   const [docs, setDocs] = useState<any[]>([]);
   const [sales, setSales] = useState<any[]>([]);
   const [msg, setMsg] = useState<{ ok: boolean; t: string } | null>(null);
+  const [catalog, setCatalog] = useState<Catalog>(EMPTY_CATALOG);
   const [del, setDel] = useState(false);
   const [nm, setNm] = useState({ media_serial: "", media_type: "ssd", capacity_gb: "" });
   const [sale, setSale] = useState<any>({ channel: "ebay", listing_id: "", order_number: "", sale_date: "", sale_price: "", platform_fees: "", shipping_cost: "", refurb_cost: "", status: "listed", notes: "" });
@@ -36,6 +39,7 @@ export default function AssetDetail() {
     setA(x.data); setEdit(x.data ?? {}); setMedia(m.data ?? []); setEvents(e.data ?? []); setDocs(d.data ?? []); setSales(s.data ?? []);
   }, [id]);
   useEffect(() => { load(); }, [load]);
+  useEffect(() => { loadCatalog().then(setCatalog).catch(() => {}); }, []);
 
   const act = async (fn: () => Promise<unknown>, ok: string) => {
     setMsg(null);
@@ -48,6 +52,7 @@ export default function AssetDetail() {
     if (edit.status === "void" && !edit.void_reason) throw new Error("Give a reason for voiding.");
     const f = ["device_type", "make", "model", "serial_number", "client_asset_tag", "cpu", "ram_gb", "storage_summary", "grade", "lock_status", "lock_type", "third_party_config", "condition_notes", "status", "disposition", "location", "void_reason", "has_storage"];
     const p: any = {}; f.forEach((k) => (p[k] = edit[k] === "" ? null : edit[k]));
+    ["make", "model", "location"].forEach((k) => { if (p[k] !== a[k]) p[k] = tidy(p[k]) || null; }); // untouched values stay as-is, so no stray "moved" events
     if (edit.status === "void" && a.status !== "void") await voidDevice(id, a.asset_tag, edit.void_reason);
     must(await sb().from("itad_assets").update(p).eq("id", id));
   }, "Device saved.");
@@ -103,10 +108,14 @@ export default function AssetDetail() {
         <div className="panel stack">
           <h2 className="mt0">Details</h2>
           <p className="form-note mb0">DigiLabs ID <strong className="mono">{a.asset_tag}</strong> (permanent, assigned automatically)</p>
-          <div className="row2">{E("make", "Make")}{E("model", "Model")}</div>
+          <TypePick id="a-type" value={edit.device_type ?? ""} onChange={(v) => setEdit({ ...edit, device_type: v })} />
+          <div className="row2">
+            <Pick id="a-make" label="Make" value={edit.make ?? ""} groups={makeOptions(catalog)} onChange={(v) => setEdit({ ...edit, make: v })} />
+            <Pick id="a-model" label="Model" value={edit.model ?? ""} groups={modelOptions(catalog, edit.make ?? "", edit.device_type)} onChange={(v) => setEdit({ ...edit, model: v })} />
+          </div>
           <div className="row2">{E("serial_number", "Serial # (optional)")}{E("client_asset_tag", "Client asset tag")}</div>
           <div className="row2">{E("cpu", "CPU")}{E("ram_gb", "RAM (GB)", "number")}</div>
-          <div className="row2">{E("storage_summary", "Storage summary")}{E("location", "Location")}</div>
+          <div className="row2">{E("storage_summary", "Storage summary")}<Pick id="a-loc" label="Location" value={edit.location ?? ""} groups={locationOptions(catalog)} onChange={(v) => setEdit({ ...edit, location: v })} /></div>
           <div className="row2">
             <div className="field"><label>Grade</label><select value={edit.grade ?? ""} onChange={(e) => setEdit({ ...edit, grade: e.target.value })}><option value="">—</option>{["A", "B", "C", "D", "parts", "scrap"].map((g) => <option key={g}>{g}</option>)}</select></div>
             <div className="field"><label>Locks</label><select value={edit.lock_status} onChange={(e) => setEdit({ ...edit, lock_status: e.target.value })}><option value="none">None</option><option value="locked">Locked</option><option value="released">Released</option></select></div>

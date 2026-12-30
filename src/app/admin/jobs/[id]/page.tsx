@@ -10,19 +10,19 @@ import { SignaturePad } from "@/components/admin/SignaturePad";
 import { DeleteDevice } from "@/components/admin/DeleteDevice";
 import { SerialEditor, type SerialChange, type SerialDraft } from "@/components/admin/SerialEditor";
 import { parseSerials, repeated } from "@/lib/itad/serials";
+import { Pick, TypePick } from "@/components/admin/Pick";
+import { EMPTY_CATALOG, STORAGE_LOCATION, defaultLocation, findPast, isVendorLocation, loadCatalog, locationOptions, makeOptions, matchExisting, modelOptions, same, usuallyHasStorage, type Catalog } from "@/lib/itad/catalog";
 import { jobFlow, type StepKey } from "@/lib/itad/flow";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Row = Record<string, any>;
 const JOB_STATUSES = ["new", "quoted", "scheduled", "picked_up", "received", "processing", "closed", "cancelled"];
 const DOC_TYPES = ["service_agreement", "baa", "work_order", "asset_release", "lease_release", "quote", "invoice", "photo", "wipe_log", "other"];
-const DEVICE_TYPES = ["Laptop", "Desktop", "All-in-one", "Server", "Monitor", "Phone", "Tablet", "Switch", "Router/Firewall", "Access point", "Printer", "Loose drive", "UPS", "Other"];
 const TECHNIQUES: Record<string, string[]> = {
   destroy: ["Shred", "Crush / punch", "Disintegrate", "Sent to partner for shredding"],
   purge: ["Cryptographic erase", "ATA Secure Erase (Enhanced)", "NVMe Sanitize (block/crypto)", "Degauss"],
   clear: ["Single-pass overwrite", "ATA/NVMe format (user data)", "Factory reset (mobile, encrypted)"],
 };
-const NO_STORAGE_TYPES = ["Monitor", "UPS"];
 
 const CUSTODY_STATEMENT = (job: Row, n: number, who: string) =>
   `I confirm that ${n} device(s) listed on job ${job.job_number} were released by ${job.business_name || job.contact_name} and received into DigiLabs ITAD custody on ${new Date().toLocaleString("en-US")} (collected by ${who}). The client authorizes DigiLabs ITAD to sanitize or destroy all data and to refurbish, resell, donate or recycle the equipment.`;
@@ -54,6 +54,8 @@ export default function JobDetail() {
 
   const blankAsset = { device_type: "Laptop", make: "", model: "", serial_number: "", client_asset_tag: "", has_storage: true, lock_status: "none", third_party_config: false, grade: "", condition_notes: "", location: "Van", status: "collected", drive_serial: "", drive_type: "ssd", drive_gb: "", qty: "1", serials: "" };
   const [na, setNa] = useState<Row>(blankAsset);
+  const [formKey, setFormKey] = useState(0); // resets the "Add new" boxes after each save
+  const [catalog, setCatalog] = useState<Catalog>(EMPTY_CATALOG);
   const [serialDraft, setSerialDraft] = useState<SerialDraft | null>(null); // null = editor closed
 
   const load = useCallback(async () => {
@@ -77,6 +79,8 @@ export default function JobDetail() {
     }
   }, [id]);
   useEffect(() => { load(); }, [load]);
+  const refreshCatalog = useCallback(() => { loadCatalog().then(setCatalog).catch(() => {}); }, []);
+  useEffect(() => { refreshCatalog(); }, [refreshCatalog]);
 
   const act = async (fn: () => Promise<unknown>, ok: string) => {
     setBusy(true); setMsg(null);
@@ -100,17 +104,23 @@ export default function JobDetail() {
       const qty = Math.max(1, Math.min(100, Math.floor(Number(na.qty)) || 1));
       const serials = qty > 1 ? parseSerials(na.serials) : [];
       if (serials.length > qty) throw new Error(`You entered ${serials.length} serial numbers for ${qty} devices. Change the quantity or remove the extras.`);
+      const flat = (g: [string, string[]][]) => g.flatMap(([, o]) => o);
+      const make = matchExisting(na.make, flat(makeOptions(catalog)));
+      const model = matchExisting(na.model, flat(modelOptions(catalog, make, na.device_type)));
+      const location = matchExisting(na.location, flat(locationOptions(catalog)));
       const one = {
-        job_id: id, device_type: na.device_type, make: na.make || null, model: na.model || null,
+        job_id: id, device_type: na.device_type, make: make || null, model: model || null,
         serial_number: qty === 1 ? na.serial_number.trim() || null : null, client_asset_tag: qty === 1 ? na.client_asset_tag || null : null, has_storage: na.has_storage,
         lock_status: na.lock_status, third_party_config: na.third_party_config,
-        condition_notes: na.condition_notes || null, location: na.location || null, status: na.status, created_by: admin.name,
+        condition_notes: na.condition_notes || null, location: location || null, status: na.status, created_by: admin.name,
       };
       const added = must(await sb().from("itad_assets").insert(Array.from({ length: qty }, (_, i) => (qty === 1 ? one : { ...one, serial_number: serials[i] ?? null }))).select()) as Row[];
       if (na.has_storage) {
         must(await sb().from("itad_storage_media").insert(added.map((a) => ({ job_id: id, asset_id: a.id, media_serial: qty === 1 ? na.drive_serial.trim() || null : null, media_type: na.drive_type, capacity_gb: na.drive_gb || null }))));
       }
-      setNa({ ...blankAsset, device_type: na.device_type, has_storage: na.has_storage, make: na.make, location: na.location, status: na.status });
+      setNa({ ...blankAsset, device_type: na.device_type, has_storage: na.has_storage, make, location, status: na.status });
+      setFormKey((k) => k + 1);
+      refreshCatalog();
       const tags = added.map((a) => a.asset_tag).sort();
       return `Logged. DigiLabs ID: ${tags.length > 1 ? `${tags[0]} to ${tags[tags.length - 1]} (${tags.length} devices)` : tags[0]}. ${serials.length ? `${serials.length} of ${qty} serials saved. Match each ID to its serial in the list below.` : "Mark it on the device."}`;
     }, "Device logged.");
@@ -235,6 +245,11 @@ export default function JobDetail() {
   const certStale = !!activeCert && (
     listed(activeCert.snapshot?.assets ?? [], "asset_tag", "serial_number") !== listed(liveAssets, "asset_tag", "serial_number") ||
     listed(activeCert.snapshot?.media ?? [], "media_tag", "media_serial") !== listed(media.filter((m) => m.status !== "void"), "media_tag", "media_serial"));
+  // Picking a model we've logged before fills in its type and storage.
+  const pickModel = (model: string) => {
+    const d = model ? findPast(catalog, na.make, model) : undefined;
+    setNa({ ...na, model, ...(d && d.device_type !== "Other" ? { device_type: d.device_type, has_storage: d.has_storage } : {}) });
+  };
   const manySerials = Number(na.qty) > 1 ? parseSerials(na.serials) : [];
   const manyDups = repeated([...new Set(liveAssets.map((a) => (a.serial_number ?? "").toUpperCase())), ...manySerials]);
   const closed = ["closed", "cancelled", "spam"].includes(job.status);
@@ -330,12 +345,13 @@ export default function JobDetail() {
         <div className="adm-row-head"><h2 className="mt0">Log a device</h2><span className="form-note">{liveAssets.length} logged of {declared} declared</span></div>
         <form className="stack" onSubmit={addAsset}>
           <div className="adm-grid4">
-            <div className="field"><label htmlFor="d-type">Type</label><select id="d-type" value={na.device_type} onChange={(e) => setNa({ ...na, device_type: e.target.value, has_storage: !NO_STORAGE_TYPES.includes(e.target.value) })}>{DEVICE_TYPES.map((t) => <option key={t}>{t}</option>)}</select></div>
-            <div className="field"><label htmlFor="d-make">Make</label><input id="d-make" type="text" value={na.make} onChange={(e) => setNa({ ...na, make: e.target.value })} /></div>
-            <div className="field"><label htmlFor="d-model">Model</label><input id="d-model" type="text" value={na.model} onChange={(e) => setNa({ ...na, model: e.target.value })} /></div>
+            <TypePick id="d-type" value={na.device_type} onChange={(v) => setNa({ ...na, device_type: v, has_storage: usuallyHasStorage(v) })} />
+            <Pick key={`make-${formKey}`} id="d-make" label="Make" value={na.make} groups={makeOptions(catalog)} onChange={(v) => setNa({ ...na, make: v, model: same(v, na.make) ? na.model : "" })} />
+            <Pick key={`model-${formKey}-${na.make ? "m" : ""}`} id="d-model" label="Model" value={na.model} groups={modelOptions(catalog, na.make, na.device_type)} onChange={pickModel} />
             <div className="field"><label htmlFor="d-qty">Quantity</label><input id="d-qty" type="number" min={1} max={100} value={na.qty} onChange={(e) => setNa({ ...na, qty: e.target.value })} /></div>
             {!(Number(na.qty) > 1) && <div className="field"><label htmlFor="d-serial">Serial # (optional)</label><input id="d-serial" type="text" autoCapitalize="characters" value={na.serial_number} onChange={(e) => setNa({ ...na, serial_number: e.target.value })} /></div>}
-            <div className="field"><label htmlFor="d-status">Status now</label><select id="d-status" value={na.status} onChange={(e) => setNa({ ...na, status: e.target.value })}><option value="collected">Collected (on site/in van)</option><option value="received">Received at facility</option></select></div>
+            <div className="field"><label htmlFor="d-status">Status now</label><select id="d-status" value={na.status} onChange={(e) => setNa({ ...na, status: e.target.value, location: same(na.location, defaultLocation(na.status)) ? defaultLocation(e.target.value) : na.location })}><option value="collected">Collected (on site/in van)</option><option value="received">Received at facility</option></select></div>
+            <Pick key={`loc-${formKey}`} id="d-loc" label="Location" value={na.location} groups={locationOptions(catalog)} onChange={(v) => setNa({ ...na, location: v })} />
             <div className="field"><label htmlFor="d-lock">Locks</label><select id="d-lock" value={na.lock_status} onChange={(e) => setNa({ ...na, lock_status: e.target.value })}><option value="none">None</option><option value="locked">Locked (MDM/Apple/Google)</option><option value="released">Released</option></select></div>
           </div>
           <div className="adm-grid4">
@@ -358,12 +374,12 @@ export default function JobDetail() {
             <div className="stack">
               <div className="adm-grid4">
                 {!(Number(na.qty) > 1) && <div className="field"><label htmlFor="d-ctag">Client asset tag</label><input id="d-ctag" type="text" value={na.client_asset_tag} onChange={(e) => setNa({ ...na, client_asset_tag: e.target.value })} /></div>}
-                <div className="field"><label htmlFor="d-loc">Location</label><input id="d-loc" type="text" value={na.location} onChange={(e) => setNa({ ...na, location: e.target.value })} /></div>
                 <div className="field"><label htmlFor="d-cond">Condition notes</label><input id="d-cond" type="text" value={na.condition_notes} onChange={(e) => setNa({ ...na, condition_notes: e.target.value })} /></div>
               </div>
               <label className="checkline"><input type="checkbox" checked={na.third_party_config} onChange={(e) => setNa({ ...na, third_party_config: e.target.checked })} />Carries another organization&apos;s config (needs asset-release letter before wipe)</label>
             </div>
           </details>
+          {isVendorLocation(catalog, na.location) && <p className="form-note mb0">Going to a vendor? Record it under <Link href="/admin/transfers">Transfers</Link> too, so their certificate is on file.</p>}
           <p className="form-note mb0">Each device gets its own DigiLabs ID automatically.</p>
           <button className="btn btn-primary" disabled={busy}>{Number(na.qty) > 1 ? `Log ${na.qty} devices` : "Log device"}</button>
         </form>
@@ -408,7 +424,7 @@ export default function JobDetail() {
         <div className="adm-actions">
           <button className="btn btn-outline" onClick={() => { setSigFor("client"); setSignerName(job.onsite_contact || job.contact_name); }}>Client signs release</button>
           <button className="btn btn-outline" onClick={() => { setSigFor("digilabs"); setSignerName(admin.name); }}>DigiLabs signs</button>
-          <button className="btn btn-outline" disabled={busy} onClick={() => markAll("collected", "received", "DigiLabs facility")}>Mark all collected → received</button>
+          <button className="btn btn-outline" disabled={busy} onClick={() => markAll("collected", "received", STORAGE_LOCATION)}>Mark all collected → received</button>
         </div>
         {!clientSigned && assets.length > 0 && <p className="form-note mb0">No client signature yet for this pickup.</p>}
         {sigFor && (
