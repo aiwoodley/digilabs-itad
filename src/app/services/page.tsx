@@ -23,7 +23,7 @@ export default function ServicesPage() {
           <div className="card">
             <h2 style={{ fontSize: "1.6rem" }}>E-waste pickup and drop-off</h2>
             <p>
-              Old tech out of your way this week. Call or text {PHONE_DISPLAY}, or book online in
+              Old tech out of your way this week. Call {PHONE_DISPLAY}, text us, or book online in
               under two minutes. We pick up from homes, offices and schools across Broward,
               Miami-Dade and Palm Beach, and from businesses elsewhere in Florida by arrangement.
               You can also drop off directly.
