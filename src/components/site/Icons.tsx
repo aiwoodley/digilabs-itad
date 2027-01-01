@@ -6,5 +6,5 @@ export function PhoneIcon({ size = 18 }: { size?: number }) {
   );
 }
 
-export const PHONE_DISPLAY = "754-274-6614";
-export const PHONE_HREF = "tel:7542746614";
+export const PHONE_DISPLAY = "754-764-1538";
+export const PHONE_HREF = "tel:7547641538";

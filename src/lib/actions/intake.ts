@@ -66,7 +66,7 @@ export async function submitIntake(input: IntakeInput): Promise<{ ok: true; jobN
   const turnstileSecret = runtimeEnv("TURNSTILE_SECRET_KEY");
   if (turnstileSecret) {
     const ok = await verifyTurnstile(turnstileSecret, input.captcha_token);
-    if (!ok) return { ok: false, error: "The quick security check didn't go through. Please try it again, or call 754-274-6614." };
+    if (!ok) return { ok: false, error: "The quick security check didn't go through. Please try it again, or call 754-764-1538." };
   }
   const { captcha_token: _drop, ...rest } = input;
   void _drop;
@@ -81,7 +81,7 @@ export async function submitIntake(input: IntakeInput): Promise<{ ok: true; jobN
     console.error("itad_submit_intake failed", error);
     const msg = error?.message && !/permission|function|schema/i.test(error.message)
       ? error.message
-      : "Something went wrong. Please call 754-274-6614 and we'll take it over the phone.";
+      : "Something went wrong. Please call 754-764-1538 and we'll take it over the phone.";
     return { ok: false, error: msg };
   }
   // The RPC prefixes "~" when it quarantined the request as spam: no confirmation email then.

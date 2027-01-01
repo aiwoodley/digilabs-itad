@@ -105,7 +105,7 @@ export async function buildCertificatePdf(s: CertSnapshot, hash: string, signatu
   y -= 56;
   page.drawLine({ start: { x: M, y }, end: { x: M + 220, y }, thickness: 0.8, color: GREY });
   text(page, `${s.issued_by}, Authorized Representative, DigiLabs ITAD`, M, y - 12, 8.5);
-  text(page, "DigiLabs ITAD · a DBA of Roccus Technologies LLC · Miramar, FL · 754-274-6614 · admin@digi-labs.org", M, y - 30, 7.5, font, GREY);
+  text(page, "DigiLabs ITAD · a DBA of Roccus Technologies LLC · Miramar, FL · 754-764-1538 · admin@digi-labs.org", M, y - 30, 7.5, font, GREY);
 
   const pages = pdf.getPages();
   pages.forEach((p, i) => {

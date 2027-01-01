@@ -40,7 +40,7 @@ export function BusinessForm() {
       });
     } else {
       setStatus({
-        msg: "Something went wrong submitting this. Please call 754-274-6614 and we'll take it over the phone.",
+        msg: "Something went wrong submitting this. Please call 754-764-1538 and we'll take it over the phone.",
         ok: false,
       });
     }

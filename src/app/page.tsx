@@ -6,7 +6,7 @@ import { PhoneIcon, PHONE_DISPLAY, PHONE_HREF } from "@/components/site/Icons";
 export const metadata: Metadata = {
   title: "DigiLabs ITAD — Data Destruction & E-Waste Recycling",
   description:
-    "NIST 800-88 data destruction and e-waste recycling, processed through R2v3-certified partners. South Florida based, business pickups statewide by arrangement. Call 754-274-6614.",
+    "NIST 800-88 data destruction and e-waste recycling, processed through R2v3-certified partners. South Florida based, business pickups statewide by arrangement. Call 754-764-1538.",
 };
 
 export default function HomePage() {
